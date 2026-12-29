@@ -926,6 +926,9 @@ protected void onCreate(Bundle savedInstanceState) {
             notifyAction(MachineAction.UPDATE_NOTIFICATION,
                     getString(R.string.VMRunning));
         super.onResume();
+        if (mSurface instanceof LimboSDLSurface) {
+            ((LimboSDLSurface) mSurface).refreshSurfaceView();
+        }
     }
 
     public void loadLibraries() {
@@ -1022,6 +1025,9 @@ protected void onCreate(Bundle savedInstanceState) {
         super.onConfigurationChanged(newConfig);
         invalidateOptionsMenu();
         updateLayout(newConfig.orientation);
+        if (mSurface instanceof LimboSDLSurface) {
+            ((LimboSDLSurface) mSurface).refreshSurfaceView();
+        }
     }
 
     public void updateLayout(int orientation) {

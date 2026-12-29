@@ -51,6 +51,16 @@ android_egl_context_restore()
         event.type = SDL_RENDER_DEVICE_RESET;
         SDL_PushEvent(&event);
     }
+    /* The EGL surface contents are lost while the app is in the background.
+     * Tell the application the window needs to be painted again. */
+    if (Android_Window) {
+        SDL_Event expose;
+        SDL_zero(expose);
+        expose.type = SDL_WINDOWEVENT;
+        expose.window.windowID = SDL_GetWindowID(Android_Window);
+        expose.window.event = SDL_WINDOWEVENT_EXPOSED;
+        SDL_PushEvent(&expose);
+    }
 }
 
 static void 

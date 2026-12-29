@@ -175,17 +175,47 @@
      } else {
          if (guest_cursor) {
              x -= guest_x;
-@@ -588,6 +669,9 @@
+@@ -588,6 +669,12 @@
          }
          sdl2_redraw(scon);
          break;
 +    case SDL_WINDOWEVENT_SIZE_CHANGED:
 +        sdl2_redraw(scon);
 +        break;
++    case SDL_WINDOWEVENT_SHOWN:
++        scon->hidden = false;
++        /* fall through */
      case SDL_WINDOWEVENT_EXPOSED:
          sdl2_redraw(scon);
          break;
-@@ -695,6 +779,22 @@
+@@ -613,6 +700,7 @@
+         break;
+     case SDL_WINDOWEVENT_RESTORED:
+         update_displaychangelistener(&scon->dcl, GUI_REFRESH_INTERVAL_DEFAULT);
++        sdl2_redraw(scon);
+         break;
+     case SDL_WINDOWEVENT_MINIMIZED:
+         update_displaychangelistener(&scon->dcl, 500);
+@@ -631,9 +719,6 @@
+             scon->hidden = true;
+         }
+         break;
+-    case SDL_WINDOWEVENT_SHOWN:
+-        scon->hidden = false;
+-        break;
+     case SDL_WINDOWEVENT_HIDDEN:
+         scon->hidden = true;
+         break;
+@@ -690,11 +775,31 @@
+         case SDL_WINDOWEVENT:
+             handle_windowevent(ev);
+             break;
++        case SDL_APP_WILLENTERFOREGROUND:
++        case SDL_APP_DIDENTERFOREGROUND:
++            sdl2_redraw(scon);
++            break;
+         default:
+             break;
          }
      }
  
@@ -208,7 +238,7 @@
      if (idle) {
          if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
              scon->idle_counter++;
-@@ -706,6 +806,7 @@
+@@ -706,6 +811,7 @@
          scon->idle_counter = 0;
          scon->dcl.update_interval = SDL2_REFRESH_INTERVAL_BUSY;
      }

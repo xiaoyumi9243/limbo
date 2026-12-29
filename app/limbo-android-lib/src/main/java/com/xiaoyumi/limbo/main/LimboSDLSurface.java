@@ -47,6 +47,8 @@ public class LimboSDLSurface extends SDLActivity.ExSDLSurface
     private boolean firstTouch = false;
 
     private final LimboSDLActivity sdlActivity;
+    private int lastSurfaceWidth = -1;
+    private int lastSurfaceHeight = -1;
 
     public LimboSDLSurface(LimboSDLActivity sdlActivity, Context context) {
         super(context);
@@ -56,6 +58,16 @@ public class LimboSDLSurface extends SDLActivity.ExSDLSurface
         setOnKeyListener(this);
         setOnTouchListener(this);
         setOnGenericMotionListener(new SDLGenericMotionListener_API12());
+        addOnLayoutChangeListener(new OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if ((right - left) != (oldRight - oldLeft) ||
+                        (bottom - top) != (oldBottom - oldTop)) {
+                    refreshSurfaceView();
+                }
+            }
+        });
     }
 
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
@@ -78,8 +90,15 @@ public class LimboSDLSurface extends SDLActivity.ExSDLSurface
         post(new Runnable() {
             @Override
             public void run() {
-                if (getWidth() <= 0 || getHeight() <= 0) {
+                int width = getWidth();
+                int height = getHeight();
+                if (width <= 0 || height <= 0) {
                     return;
+                }
+                if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
+                    lastSurfaceWidth = width;
+                    lastSurfaceHeight = height;
+                    SDLActivity.refreshSurfaceSize(width, height);
                 }
                 sdlActivity.setFullscreen();
                 // notify the controller that our display has changed

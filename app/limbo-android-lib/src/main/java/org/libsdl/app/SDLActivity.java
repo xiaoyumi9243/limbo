@@ -546,6 +546,23 @@ public class SDLActivity
     public static native void nativeResume();
     public static native void onNativeDropFile(String filename);
     public static native void onNativeResize(int x, int y, int format, float rate);
+    static int mSurfaceSdlFormat = 0x16462004; // SDL_PIXELFORMAT_RGBA8888
+
+    /**
+     * Refresh the native SDL surface size using the final laid-out SurfaceView
+     * dimensions. Called on surface changes only (never polled per frame).
+     */
+    public static void refreshSurfaceSize(int width, int height) {
+        if (mSingleton == null || width <= 0 || height <= 0) {
+            return;
+        }
+        float rate = 60.0f;
+        try {
+            rate = mSingleton.getWindowManager().getDefaultDisplay().getRefreshRate();
+        } catch (Throwable ignored) {
+        }
+        SDLSurface.updateSurfaceSize(width, height, mSurfaceSdlFormat, rate);
+    }
     public static native void onNativeKeyDown(int keycode);
     public static native void onNativeKeyUp(int keycode);
     public static native void onNativeKeyboardFocusLost();
@@ -1143,6 +1160,12 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Keep track of the surface size to normalize touch events
     protected static float mWidth, mHeight;
 
+    static void updateSurfaceSize(int width, int height, int sdlFormat, float rate) {
+        mWidth = width;
+        mHeight = height;
+        SDLActivity.onNativeResize(width, height, sdlFormat, rate);
+    }
+
     // Startup
     public SDLSurface(Context context) {
         super(context);
@@ -1254,9 +1277,8 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 break;
         }
 
-        mWidth = width;
-        mHeight = height;
-        SDLActivity.onNativeResize(width, height, sdlFormat, mDisplay.getRefreshRate());
+        SDLActivity.mSurfaceSdlFormat = sdlFormat;
+        updateSurfaceSize(width, height, sdlFormat, mDisplay.getRefreshRate());
         Log.v("SDL", "Window size: " + width + "x" + height);
 
 

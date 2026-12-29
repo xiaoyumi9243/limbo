@@ -219,58 +219,17 @@ Android_GetDisplayDPI(_THIS, SDL_VideoDisplay * display, float * ddpi, float * h
 
 /* The SDL window on Android is always the full Activity Surface. Report the
  * real Surface dimensions as the GL drawable size instead of whatever size a
- * guest application asked the SDL window to have. Prefer querying the live
- * EGL surface: after a rotation the Java surfaceChanged() callback and the
- * native EGL buffer can briefly (or permanently) disagree, and using the
- * actual EGL surface size guarantees the renderer viewport always matches the
- * framebuffer it draws into. */
-static SDL_bool
-Android_QueryEGLSurfaceSize(_THIS, SDL_Window * window, int * w, int * h)
-{
-    SDL_WindowData *data;
-    EGLBoolean (EGLAPIENTRY *eglQuerySurface)(EGLDisplay, EGLSurface, EGLint, EGLint *);
-    EGLint sw = 0, sh = 0;
-
-    if (!_this || !_this->egl_data || !window || !window->driverdata) {
-        return SDL_FALSE;
-    }
-    data = (SDL_WindowData *)window->driverdata;
-    if (data->egl_surface == EGL_NO_SURFACE) {
-        return SDL_FALSE;
-    }
-    eglQuerySurface = (EGLBoolean (EGLAPIENTRY *)(EGLDisplay, EGLSurface, EGLint, EGLint *))
-        SDL_EGL_GetProcAddress(_this, "eglQuerySurface");
-    if (!eglQuerySurface) {
-        return SDL_FALSE;
-    }
-    if (eglQuerySurface(_this->egl_data->egl_display, data->egl_surface, EGL_WIDTH, &sw) != EGL_TRUE ||
-        eglQuerySurface(_this->egl_data->egl_display, data->egl_surface, EGL_HEIGHT, &sh) != EGL_TRUE ||
-        sw <= 0 || sh <= 0) {
-        return SDL_FALSE;
-    }
-    if (w) {
-        *w = (int)sw;
-    }
-    if (h) {
-        *h = (int)sh;
-    }
-    return SDL_TRUE;
-}
-
+ * guest application asked the SDL window to have. These values are refreshed
+ * only from surface-change events (surfaceChanged / layout changes), never
+ * polled per frame. */
 static void
 Android_GL_GetDrawableSize(_THIS, SDL_Window * window, int * w, int * h)
 {
-    int sw = 0, sh = 0;
-
-    if (!Android_QueryEGLSurfaceSize(_this, window, &sw, &sh)) {
-        sw = (Android_ScreenWidth > 0) ? Android_ScreenWidth : (window ? window->w : 0);
-        sh = (Android_ScreenHeight > 0) ? Android_ScreenHeight : (window ? window->h : 0);
-    }
     if (w) {
-        *w = sw;
+        *w = (Android_ScreenWidth > 0) ? Android_ScreenWidth : (window ? window->w : 0);
     }
     if (h) {
-        *h = sh;
+        *h = (Android_ScreenHeight > 0) ? Android_ScreenHeight : (window ? window->h : 0);
     }
 }
 
