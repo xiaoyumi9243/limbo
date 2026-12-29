@@ -90,7 +90,7 @@
  
  /* introduced in SDL 2.0.10 */
  #ifndef SDL_HINT_RENDER_BATCHING
-@@ -300,6 +316,63 @@
+@@ -300,6 +316,69 @@
      }
  }
  
@@ -112,7 +112,13 @@
 +        *gy = wy;
 +        return;
 +    }
++#ifdef __ANDROID__
++    /* Android's SDL window can keep a stale logical size after rotation;
++     * the renderer always lays out against the real drawable size. */
++    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
++#else
 +    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++#endif
 +    if (ww <= 0 || wh <= 0) {
 +        *gx = wx;
 +        *gy = wy;
@@ -154,7 +160,7 @@
  static void sdl_send_mouse_event(struct sdl2_console *scon, int dx, int dy,
                                   int x, int y, int state)
  {
-@@ -318,10 +391,12 @@
+@@ -318,10 +397,12 @@
      }
  
      if (qemu_input_is_absolute(scon->dcl.con)) {
@@ -169,7 +175,17 @@
      } else {
          if (guest_cursor) {
              x -= guest_x;
-@@ -695,6 +770,22 @@
+@@ -588,6 +669,9 @@
+         }
+         sdl2_redraw(scon);
+         break;
++    case SDL_WINDOWEVENT_SIZE_CHANGED:
++        sdl2_redraw(scon);
++        break;
+     case SDL_WINDOWEVENT_EXPOSED:
+         sdl2_redraw(scon);
+         break;
+@@ -695,6 +779,22 @@
          }
      }
  
@@ -192,7 +208,7 @@
      if (idle) {
          if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
              scon->idle_counter++;
-@@ -706,6 +797,7 @@
+@@ -706,6 +806,7 @@
          scon->idle_counter = 0;
          scon->dcl.update_interval = SDL2_REFRESH_INTERVAL_BUSY;
      }
@@ -200,6 +216,32 @@
  }
  
  static void sdl_mouse_warp(DisplayChangeListener *dcl,
+--- a/ui/sdl2-gl.c
++++ b/ui/sdl2-gl.c
+@@ -53,7 +53,11 @@
+     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+     sdl2_set_scanout_mode(scon, false);
+ 
++#ifdef __ANDROID__
++    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
++#else
+     SDL_GetWindowSize(scon->real_window, &ww, &wh);
++#endif
+     surface_gl_setup_viewport(scon->gls, scon->surface, ww, wh);
+ 
+     surface_gl_render_texture(scon->gls, scon->surface);
+@@ -240,7 +244,11 @@
+ 
+     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+ 
++#ifdef __ANDROID__
++    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
++#else
+     SDL_GetWindowSize(scon->real_window, &ww, &wh);
++#endif
+     egl_fb_setup_default(&scon->win_fb, ww, wh);
+     egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
+ 
 --- a/util/qemu-config.c
 +++ b/util/qemu-config.c
 @@ -64,6 +64,7 @@

@@ -219,15 +219,58 @@ Android_GetDisplayDPI(_THIS, SDL_VideoDisplay * display, float * ddpi, float * h
 
 /* The SDL window on Android is always the full Activity Surface. Report the
  * real Surface dimensions as the GL drawable size instead of whatever size a
- * guest application asked the SDL window to have. */
+ * guest application asked the SDL window to have. Prefer querying the live
+ * EGL surface: after a rotation the Java surfaceChanged() callback and the
+ * native EGL buffer can briefly (or permanently) disagree, and using the
+ * actual EGL surface size guarantees the renderer viewport always matches the
+ * framebuffer it draws into. */
+static SDL_bool
+Android_QueryEGLSurfaceSize(_THIS, SDL_Window * window, int * w, int * h)
+{
+    SDL_WindowData *data;
+    EGLBoolean (EGLAPIENTRY *eglQuerySurface)(EGLDisplay, EGLSurface, EGLint, EGLint *);
+    EGLint sw = 0, sh = 0;
+
+    if (!_this || !_this->egl_data || !window || !window->driverdata) {
+        return SDL_FALSE;
+    }
+    data = (SDL_WindowData *)window->driverdata;
+    if (data->egl_surface == EGL_NO_SURFACE) {
+        return SDL_FALSE;
+    }
+    eglQuerySurface = (EGLBoolean (EGLAPIENTRY *)(EGLDisplay, EGLSurface, EGLint, EGLint *))
+        SDL_EGL_GetProcAddress(_this, "eglQuerySurface");
+    if (!eglQuerySurface) {
+        return SDL_FALSE;
+    }
+    if (eglQuerySurface(_this->egl_data->egl_display, data->egl_surface, EGL_WIDTH, &sw) != EGL_TRUE ||
+        eglQuerySurface(_this->egl_data->egl_display, data->egl_surface, EGL_HEIGHT, &sh) != EGL_TRUE ||
+        sw <= 0 || sh <= 0) {
+        return SDL_FALSE;
+    }
+    if (w) {
+        *w = (int)sw;
+    }
+    if (h) {
+        *h = (int)sh;
+    }
+    return SDL_TRUE;
+}
+
 static void
 Android_GL_GetDrawableSize(_THIS, SDL_Window * window, int * w, int * h)
 {
+    int sw = 0, sh = 0;
+
+    if (!Android_QueryEGLSurfaceSize(_this, window, &sw, &sh)) {
+        sw = (Android_ScreenWidth > 0) ? Android_ScreenWidth : (window ? window->w : 0);
+        sh = (Android_ScreenHeight > 0) ? Android_ScreenHeight : (window ? window->h : 0);
+    }
     if (w) {
-        *w = (Android_ScreenWidth > 0) ? Android_ScreenWidth : window->w;
+        *w = sw;
     }
     if (h) {
-        *h = (Android_ScreenHeight > 0) ? Android_ScreenHeight : window->h;
+        *h = sh;
     }
 }
 
@@ -279,7 +322,13 @@ Android_SetScreenResolution(int width, int height, Uint32 format, float rate)
         display->display_modes[0].refresh_rate = rate;
         display->current_mode = display->display_modes[0];
 
-        SDL_SendWindowEvent(Android_Window, SDL_WINDOWEVENT_RESIZED, width, height);
+        if (SDL_SendWindowEvent(Android_Window, SDL_WINDOWEVENT_RESIZED, width, height) == 0) {
+            /* The window dimensions may already match the new surface (for
+             * example when rotating back, or when only the EGL buffer was
+             * recreated). Still notify the renderer so its logical viewport
+             * is recomputed for the current drawable size. */
+            SDL_OnWindowResized(Android_Window);
+        }
     }
 }
 

@@ -194,6 +194,8 @@ typedef struct GLES2_DriverContext
     GLES2_ProgramCache program_cache;
     GLES2_ProgramCacheEntry *current_program;
     Uint8 clear_r, clear_g, clear_b, clear_a;
+    int last_output_w;
+    int last_output_h;
 
 #if SDL_GLES2_USE_VBOS
     GLuint vertex_buffers[4];
@@ -324,6 +326,34 @@ GLES2_GetFBO(GLES2_DriverContext *data, Uint32 w, Uint32 h)
    return result;
 }
 
+static void
+GLES2_SyncOutputSize(SDL_Renderer *renderer)
+{
+    GLES2_DriverContext *data = (GLES2_DriverContext *)renderer->driverdata;
+    int w = 0, h = 0;
+
+    SDL_GL_GetDrawableSize(renderer->window, &w, &h);
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    if (w == data->last_output_w && h == data->last_output_h) {
+        return;
+    }
+    data->last_output_w = w;
+    data->last_output_h = h;
+
+    /* Android can resize the EGL buffer during rotation without delivering
+     * a matching SDL_WINDOWEVENT_SIZE_CHANGED (or before its size is
+     * updated). Recompute the logical viewport whenever the real drawable
+     * size changes so the picture never stays laid out for the old
+     * orientation. */
+    if (renderer->logical_w && renderer->logical_h) {
+        SDL_RenderSetLogicalSize(renderer, renderer->logical_w, renderer->logical_h);
+    } else {
+        SDL_RenderSetViewport(renderer, NULL);
+    }
+}
+
 static int
 GLES2_ActivateRenderer(SDL_Renderer * renderer)
 {
@@ -340,6 +370,8 @@ GLES2_ActivateRenderer(SDL_Renderer * renderer)
 
         GLES2_UpdateViewport(renderer);
     }
+
+    GLES2_SyncOutputSize(renderer);
 
     GL_ClearErrors(renderer);
 

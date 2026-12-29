@@ -1301,6 +1301,15 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         /* If the surface has been previously destroyed by onNativeSurfaceDestroyed, recreate it here */
         SDLActivity.onNativeSurfaceChanged();
 
+        /* A surface can be destroyed and recreated while the Activity stays
+         * resumed (for example during a configuration change handled via
+         * configChanges). surfaceDestroyed() pauses the native side, so make
+         * sure it is resumed again once the new surface is ready. */
+        if (SDLActivity.mIsResumedCalled && SDLActivity.mHasFocus &&
+                SDLActivity.mNextNativeState == SDLActivity.NativeState.PAUSED) {
+            SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
+        }
+
         SDLActivity.handleNativeState();
     }
 
