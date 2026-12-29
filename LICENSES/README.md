@@ -4,7 +4,7 @@
 
 | 组件 | 版本 | 许可证 | 源码位置 | 许可证文本 |
 | --- | --- | --- | --- | --- |
-| Limbo Android 应用 | 6.0.1 | GPL-2.0-or-later | `app/` | `COPYING`、`app/COPYING`、`LICENSES/Limbo-GPL-2.0.txt` |
+| Limbo Android 应用 | 6.0.1 | GPL-2.0-or-later | `app/` | 根目录 `LICENSE`、`app/COPYING`、`LICENSES/Limbo-GPL-2.0.txt` |
 | QEMU | 9.2.4 | GPL-2.0（整体；部分文件为 BSD/MIT 等兼容许可证） | `qemu/qemu-9.2.4.tar.xz.part-*`、`qemu/qemu-9.2.4-limbo.patch` | `LICENSES/QEMU-COPYING`、`LICENSES/QEMU-COPYING.LIB`、`LICENSES/QEMU-LICENSE`；压缩包内亦含 `COPYING`、`COPYING.LIB`、`LICENSE` |
 | SDL2 | 2.0.8 | zlib | `sdl/SDL-release-2.0.8/`、`sdl/patches/` | `LICENSES/SDL2-zlib.txt`、`sdl/SDL-release-2.0.8/COPYING.txt` |
 | GLib | 2.78.6 | LGPL-2.1-or-later（部分子组件为 MIT/Apache-2.0/CC0 等） | `third_party/glib-2.78.6.tar.xz` | `LICENSES/third-party/glib-COPYING`、`glib-LGPL-2.1-or-later.txt`、`glib-LICENSES/` |

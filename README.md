@@ -36,7 +36,6 @@ Android 平台的 Limbo x86 虚拟机源码包：在 Limbo 应用框架上集成
 │   └── compat-libs/arm64-v8a/   compat 系列预编译库（可由 JNI 源码重新编译）
 ├── scripts/                     构建脚本
 ├── LICENSES/                    各组件许可证文本与说明
-├── COPYING                      本项目 GPLv2 许可证文本
 ├── README.md                    本文件
 └── BUILD-NOTES.md               构建过程与技术说明
 ```
@@ -138,7 +137,7 @@ Gradle 默认内存设置为 `-Xmx2560m`（见 `app/gradle.properties`）。若�
 
 本源码包按以下许可证分发：
 
-- **Limbo 应用（`app/`）**：GNU General Public License v2 或更新版本（GPL-2.0-or-later）。完整文本见根目录 `COPYING`、`app/COPYING` 与 `LICENSES/Limbo-GPL-2.0.txt`。
+- **Limbo 应用（`app/`）**：GNU General Public License v2 或更新版本（GPL-2.0-or-later）。完整文本见根目录 `LICENSE`、`app/COPYING` 与 `LICENSES/Limbo-GPL-2.0.txt`。
 - **QEMU 9.2.4**：整体按 GNU General Public License v2 发布；部分组件使用兼容的 BSD/MIT 等许可证，具体以各源文件头部为准。上游完整源码位于 `qemu/qemu-9.2.4.tar.xz.part-*`（可用 `cat qemu/qemu-9.2.4.tar.xz.part-* | tar -xJf -` 还原），其中包含 `COPYING`、`COPYING.LIB`、`LICENSE`；副本位于 `LICENSES/QEMU-COPYING`、`LICENSES/QEMU-COPYING.LIB` 与 `LICENSES/QEMU-LICENSE`。
 - **SDL2 2.0.8**：zlib 许可证，见 `sdl/SDL-release-2.0.8/COPYING.txt` 与 `LICENSES/SDL2-zlib.txt`。
 - **第三方依赖**：glib（LGPL-2.1-or-later）、libffi（MIT）、libiconv（LGPL-2.1）、libslirp（BSD-3-Clause）、pcre2（BSD-3-Clause）、pixman（MIT）、zlib（zlib）。完整源码归档位于 `third_party/`，许可证文本见 `LICENSES/third-party/`。
