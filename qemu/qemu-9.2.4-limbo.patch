@@ -1,0 +1,212 @@
+--- a/backends/hostmem-shm.c
++++ b/backends/hostmem-shm.c
+@@ -11,6 +11,14 @@
+  */
+ 
+ #include "qemu/osdep.h"
++
++/* LIMBO/Android: bionic only declares shm_open()/shm_unlink() from API 26 on,
++ * this build targets API 21. Only reachable when memory-backend-shm is used. */
++#ifdef __ANDROID__
++#include <sys/types.h>
++int shm_open(const char *name, int oflag, mode_t mode);
++int shm_unlink(const char *name);
++#endif
+ #include "sysemu/hostmem.h"
+ #include "qapi/error.h"
+ 
+--- a/chardev/char-pty.c
++++ b/chardev/char-pty.c
+@@ -23,6 +23,15 @@
+  */
+ 
+ #include "qemu/osdep.h"
++
++/* LIMBO/Android: bionic only declares openpty() from API 23 on, and this build
++ * targets API 21. The symbol is resolved at runtime from libcompat-musl. */
++#ifdef __ANDROID__
++struct termios;
++struct winsize;
++int openpty(int *amaster, int *aslave, char *name,
++            const struct termios *termp, const struct winsize *winp);
++#endif
+ #include "qapi/error.h"
+ #include "chardev/char.h"
+ #include "io/channel-file.h"
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -41,6 +41,20 @@
+ 
+ #include "console-priv.h"
+ 
++#ifdef __LIMBO__
++/*
++ * LIMBO: the Android front end changes the GUI refresh interval at runtime
++ * through dlsym() on these two symbols (they used to be compile-time macros).
++ * Both values are in milliseconds.
++ */
++int gui_refresh_interval_default = 30; /* active refresh, ~33 Hz */
++int gui_refresh_interval_idle = 300;   /* idle refresh, ~3 Hz */
++#undef GUI_REFRESH_INTERVAL_DEFAULT
++#undef GUI_REFRESH_INTERVAL_IDLE
++#define GUI_REFRESH_INTERVAL_DEFAULT gui_refresh_interval_default
++#define GUI_REFRESH_INTERVAL_IDLE gui_refresh_interval_idle
++#endif
++
+ OBJECT_DEFINE_ABSTRACT_TYPE(QemuConsole, qemu_console, QEMU_CONSOLE, OBJECT)
+ 
+ typedef struct QemuGraphicConsole {
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -34,6 +34,16 @@
+ #include "sysemu/sysemu.h"
+ #include "qemu/log.h"
+ 
++#ifdef __LIMBO__
++/* LIMBO: runtime refresh intervals exported by ui/console.c */
++extern int gui_refresh_interval_default;
++extern int gui_refresh_interval_idle;
++#undef GUI_REFRESH_INTERVAL_DEFAULT
++#undef GUI_REFRESH_INTERVAL_IDLE
++#define GUI_REFRESH_INTERVAL_DEFAULT gui_refresh_interval_default
++#define GUI_REFRESH_INTERVAL_IDLE gui_refresh_interval_idle
++#endif
++
+ static int sdl2_num_outputs;
+ static struct sdl2_console *sdl2_console;
+ 
+@@ -54,8 +64,14 @@
+ static Notifier mouse_mode_notifier;
+ 
+ #define SDL2_REFRESH_INTERVAL_BUSY 10
++#ifdef __LIMBO__
++/* LIMBO: keep the idle detection threshold constant even when the active
++ * refresh interval is changed at runtime. */
++#define SDL2_MAX_IDLE_COUNT 7
++#else
+ #define SDL2_MAX_IDLE_COUNT (2 * GUI_REFRESH_INTERVAL_DEFAULT \
+                              / SDL2_REFRESH_INTERVAL_BUSY + 1)
++#endif
+ 
+ /* introduced in SDL 2.0.10 */
+ #ifndef SDL_HINT_RENDER_BATCHING
+@@ -300,6 +316,63 @@
+     }
+ }
+ 
++/* The SDL window now always covers the whole Android Surface, while the
++ * emulated display keeps the guest resolution and is letterboxed inside the
++ * window by the SDL renderer's logical size. Convert the window coordinates
++ * reported by SDL into guest framebuffer coordinates before queueing an
++ * absolute pointer event. */
++static void sdl_map_abs_coords(struct sdl2_console *scon, int wx, int wy,
++                               int *gx, int *gy)
++{
++    int sw = surface_width(scon->surface);
++    int sh = surface_height(scon->surface);
++    int ww = 0, wh = 0;
++    int dw, dh, ox, oy, lx, ly;
++
++    if (sw <= 0 || sh <= 0 || !scon->real_window) {
++        *gx = wx;
++        *gy = wy;
++        return;
++    }
++    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++    if (ww <= 0 || wh <= 0) {
++        *gx = wx;
++        *gy = wy;
++        return;
++    }
++    if ((int64_t)ww * sh <= (int64_t)wh * sw) {
++        dw = ww;
++        dh = (int)((int64_t)ww * sh / sw);
++        if (dh < 1) {
++            dh = 1;
++        }
++        ox = 0;
++        oy = (wh - dh) / 2;
++    } else {
++        dh = wh;
++        dw = (int)((int64_t)wh * sw / sh);
++        if (dw < 1) {
++            dw = 1;
++        }
++        ox = (ww - dw) / 2;
++        oy = 0;
++    }
++    lx = wx - ox;
++    ly = wy - oy;
++    if (lx < 0) {
++        lx = 0;
++    } else if (lx >= dw) {
++        lx = dw - 1;
++    }
++    if (ly < 0) {
++        ly = 0;
++    } else if (ly >= dh) {
++        ly = dh - 1;
++    }
++    *gx = (int)((int64_t)lx * sw / dw);
++    *gy = (int)((int64_t)ly * sh / dh);
++}
++
+ static void sdl_send_mouse_event(struct sdl2_console *scon, int dx, int dy,
+                                  int x, int y, int state)
+ {
+@@ -318,10 +391,12 @@
+     }
+ 
+     if (qemu_input_is_absolute(scon->dcl.con)) {
++        int gx, gy;
++        sdl_map_abs_coords(scon, x, y, &gx, &gy);
+         qemu_input_queue_abs(scon->dcl.con, INPUT_AXIS_X,
+-                             x, 0, surface_width(scon->surface));
++                             gx, 0, surface_width(scon->surface));
+         qemu_input_queue_abs(scon->dcl.con, INPUT_AXIS_Y,
+-                             y, 0, surface_height(scon->surface));
++                             gy, 0, surface_height(scon->surface));
+     } else {
+         if (guest_cursor) {
+             x -= guest_x;
+@@ -695,6 +770,22 @@
+         }
+     }
+ 
++#ifdef __LIMBO__
++    if (idle) {
++        if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
++            scon->idle_counter++;
++        }
++        if (scon->idle_counter >= SDL2_MAX_IDLE_COUNT) {
++            /* LIMBO: use the runtime idle interval and re-apply it every poll
++             * so changing the setting takes effect without input. */
++            scon->dcl.update_interval = GUI_REFRESH_INTERVAL_IDLE;
++        }
++    } else {
++        scon->idle_counter = 0;
++        /* LIMBO: the runtime default interval drives the active refresh. */
++        scon->dcl.update_interval = GUI_REFRESH_INTERVAL_DEFAULT;
++    }
++#else
+     if (idle) {
+         if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
+             scon->idle_counter++;
+@@ -706,6 +797,7 @@
+         scon->idle_counter = 0;
+         scon->dcl.update_interval = SDL2_REFRESH_INTERVAL_BUSY;
+     }
++#endif
+ }
+ 
+ static void sdl_mouse_warp(DisplayChangeListener *dcl,
+--- a/util/qemu-config.c
++++ b/util/qemu-config.c
+@@ -64,6 +64,7 @@
+ 
+     entries = ARRAY_SIZE(drive_config_groups);
+     entries--; /* keep list NULL terminated */
++
+     for (i = 0; i < entries; i++) {
+         if (drive_config_groups[i] == NULL) {
+             drive_config_groups[i] = list;

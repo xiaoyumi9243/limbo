@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Base Material 3 theme, keeps an ActionBar for the screens that use one -->
+    <style name="Theme.Limbo" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">@color/limbo_primary</item>
+        <item name="colorOnPrimary">@color/limbo_on_primary</item>
+        <item name="colorPrimaryContainer">@color/limbo_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/limbo_on_primary_container</item>
+        <item name="colorSecondary">@color/limbo_secondary</item>
+        <item name="colorOnSecondary">@color/limbo_on_secondary</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+    </style>
+
+    <!-- Screens that provide their own toolbar -->
+    <style name="Theme.Limbo.NoActionBar" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/limbo_primary</item>
+        <item name="colorOnPrimary">@color/limbo_on_primary</item>
+        <item name="colorPrimaryContainer">@color/limbo_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/limbo_on_primary_container</item>
+        <item name="colorSecondary">@color/limbo_secondary</item>
+        <item name="colorOnSecondary">@color/limbo_on_secondary</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+    </style>
+
+    <!-- Keeps the video screen's toolbar readable over the black surface -->
+    <!-- Toolbar drawn on colorPrimary: every glyph (menu icons, overflow, navigation)
+         has to follow colorOnPrimary, otherwise the dark section icons vanish on the bar -->
+    <style name="ThemeOverlay.Limbo.PrimaryToolbar" parent="ThemeOverlay.Material3.Dark">
+        <item name="colorControlNormal">?attr/colorOnPrimary</item>
+        <item name="colorOnSurface">?attr/colorOnPrimary</item>
+        <item name="colorOnSurfaceVariant">?attr/colorOnPrimary</item>
+        <item name="android:textColorPrimary">?attr/colorOnPrimary</item>
+        <item name="android:textColorSecondary">?attr/colorOnPrimary</item>
+    </style>
+
+    <style name="ThemeOverlay.Limbo.VideoToolbar" parent="ThemeOverlay.Material3.Dark">
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorControlNormal">#FFFFFF</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+    </style>
+
+    <!-- One collapsed section of the main screen; tapping it opens the option sheet -->
+    <style name="Limbo.SectionCard" parent="Widget.Material3.CardView.Elevated">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">12dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">2dp</item>
+        <item name="cardBackgroundColor">?attr/colorSurface</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
+    </style>
+
+    <style name="Theme.Limbo.Dialog" parent="Theme.Material3.DayNight.Dialog">
+        <item name="colorPrimary">@color/limbo_primary</item>
+        <item name="colorOnPrimary">@color/limbo_on_primary</item>
+        <item name="colorSecondary">@color/limbo_secondary</item>
+    </style>
+
+    <!-- Floating window used by the log viewer so it looks like a dialog -->
+    <style name="Theme.Limbo.LogDialog" parent="@style/Theme.Limbo.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+    </style>
+
+    <style name="Transparent" parent="@style/Theme.Limbo.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <style name="leftEllipsisSpinnerDropDownItem" parent="@android:style/Widget.DropDownItem.Spinner">
+        <item name="android:ellipsize">start</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="leftEllipsisSimpleSpinnerItem" parent="@android:style/Widget.TextView.SpinnerItem">
+        <item name="android:ellipsize">start</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+
+    <style name="Theme.Limbo.BottomSheet" parent="Theme.Material3.DayNight.BottomSheetDialog">
+        <item name="colorPrimary">@color/limbo_primary</item>
+        <item name="colorOnPrimary">@color/limbo_on_primary</item>
+        <item name="colorSecondary">@color/limbo_secondary</item>
+    </style>
+
+</resources>

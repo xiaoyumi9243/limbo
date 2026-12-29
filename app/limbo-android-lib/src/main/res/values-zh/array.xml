@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="diskCacheLabels">
+        <item>默认（由 QEMU 决定）</item>
+        <item>无缓存 none</item>
+        <item>直写 writethrough</item>
+        <item>回写 writeback</item>
+        <item>直接同步 directsync</item>
+        <item>不安全 unsafe</item>
+    </string-array>
+</resources>

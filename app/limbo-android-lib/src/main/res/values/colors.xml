@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#4F6B84</color>
+    <color name="colorPrimaryDark">#3B5266</color>
+    <color name="colorAccent">#4E7C74</color>
+
+    <!-- Material 3 palette (used when the platform has no dynamic color support) -->
+    <color name="limbo_primary">#4F6B84</color>
+    <color name="limbo_on_primary">#FFFFFF</color>
+    <color name="limbo_primary_container">#D5E3F0</color>
+    <color name="limbo_on_primary_container">#0B1E2B</color>
+    <color name="limbo_secondary">#4E7C74</color>
+    <color name="limbo_on_secondary">#FFFFFF</color>
+    <color name="limbo_surface">#FAFBFD</color>
+    <color name="limbo_spinner_arrow">#5A6B78</color>
+    <color name="limbo_icon">#44515C</color>
+</resources>

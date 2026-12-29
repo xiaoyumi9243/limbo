@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="app_name">Limbo x86 电脑模拟器</string>
+    <string name="app_short_name">Limbo x86</string>
+    <string name="DebianLinux">Debian Linux</string>
+    <string name="DebianLinuxDescr">仍在活跃维护的开源 Linux 系统，带桌面、音频与网络</string>
+    <string name="DSLLinux">DSL Linux</string>
+    <string name="DSLLinuxDescr">轻量开源老系统，带桌面、音频与网络</string>
+    <string name="Trinux">Trinux</string>
+    <string name="TrinuxDescr">老式开源命令行系统，带音频与网络</string>
+    <string name="Freedos">FreeDOS</string>
+    <string name="FreedosDescr">仍在维护的开源 DOS 兼容系统，带命令行、音频与网络</string>
+    <string name="KolibriOS">KolibriOS</string>
+    <string name="KolibriOSDescr">极轻量的开源系统，带桌面、音频与网络</string>
+    <string name="SlaxLinux">Slax Linux</string>
+    <string name="SlaxLinuxDescr">仍在维护的开源系统，带桌面、音频与网络</string>
+    <string name="SlitazLinux">Slitaz Linux</string>
+    <string name="SlitazLinuxDescr">仍在维护的开源系统，带桌面、音频与网络</string>
+
+</resources>

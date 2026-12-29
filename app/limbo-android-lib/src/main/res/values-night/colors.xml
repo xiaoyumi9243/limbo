@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#AECBE2</color>
+    <color name="colorPrimaryDark">#8FB4CD</color>
+    <color name="colorAccent">#9FC7BE</color>
+
+    <color name="limbo_primary">#AECBE2</color>
+    <color name="limbo_on_primary">#1B3040</color>
+    <color name="limbo_primary_container">#2F4A5C</color>
+    <color name="limbo_on_primary_container">#D5E3F0</color>
+    <color name="limbo_secondary">#9FC7BE</color>
+    <color name="limbo_on_secondary">#10201C</color>
+    <color name="limbo_surface">#11151A</color>
+    <color name="limbo_spinner_arrow">#C9D6DF</color>
+    <color name="limbo_icon">#C6D3DD</color>
+</resources>

@@ -1,0 +1,54 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.xiaoyumi.limbo'
+    compileSdk 37
+    compileSdkMinor 1
+
+    defaultConfig {
+        applicationId "com.xiaoyumi.limbo"
+        minSdk 24
+        targetSdk 29
+        ndk { abiFilters "arm64-v8a" }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    buildTypes {
+        release {
+            // Local and CI builds use the standard Android debug signing.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            jniDebuggable true
+        }
+    }
+    packaging {
+        jniLibs {
+            // qemu-img is shipped as libqemu-img.so and has to be *extracted* so
+            // Android lets us exec it from the native library directory.
+            useLegacyPackaging = true
+        }
+    }
+    lint {
+        abortOnError false
+        disable 'MissingTranslation'
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+
+    implementation project(':limbo-android-lib')
+}

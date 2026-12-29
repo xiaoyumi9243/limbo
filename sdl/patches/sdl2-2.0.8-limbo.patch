@@ -1,0 +1,253 @@
+--- a/Android.mk
++++ b/Android.mk
+@@ -51,6 +51,14 @@
+ LOCAL_CFLAGS += -DGL_GLEXT_PROTOTYPES
+ LOCAL_LDLIBS := -ldl -lGLESv1_CM -lGLESv2 -llog -landroid
+ 
++# LIMBO:
++LOCAL_CFLAGS += -D__LIMBO__ -DLIMBO -D__ENABLE_AAUDIO__
++ifeq ($(USE_AAUDIO),true)
++  LOCAL_CFLAGS += -D__ENABLE_AAUDIO__
++endif
++LOCAL_LDLIBS += -llog
++#LIMBO
++
+ cmd-strip := 
+ 
+ include $(BUILD_SHARED_LIBRARY)
+--- a/include/SDL_revision.h
++++ b/include/SDL_revision.h
+@@ -1,2 +1,2 @@
+-#define SDL_REVISION "hg-11914:f1084c419f33"
+-#define SDL_REVISION_NUMBER 11914
++#define SDL_REVISION "hg-0:aaaaaaaaaaah"
++#define SDL_REVISION_NUMBER 0
+--- a/src/core/android/SDL_android.c
++++ b/src/core/android/SDL_android.c
+@@ -1001,8 +1001,86 @@
+ static jboolean captureBuffer16Bit = JNI_FALSE;
+ static jobject captureBuffer = NULL;
+ 
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++#include <dlfcn.h>
++int enableAaudio = 0;
++typedef void (*createAAudioDevice_t)(int, int, int);
++createAAudioDevice_t createAAudioDevice = NULL;
++typedef void (*destroyAaudioDevice_t)(void);
++destroyAaudioDevice_t destroyAaudioDevice = NULL;
++typedef int (*writeAaudio_t)(void);
++writeAaudio_t writeAaudio = NULL;
++typedef void* (*getAaudioBuffer_t)(void);
++getAaudioBuffer_t getAaudioBuffer = NULL;
++void *ldhandle = NULL;
++const char *aaudioLib = NULL;
++const char *aaudioLibPath = NULL;
++const char *dlsym_error = NULL;
++
++void* loadLib() {
++    dlerror();
++    void* handle = dlopen(aaudioLib, RTLD_LAZY);
++    if(handle == NULL) {
++        printf("trying loading with full path: %s\n", aaudioLibPath);
++        handle = dlopen(aaudioLibPath, RTLD_LAZY);
++    }
++    dlsym_error = dlerror();
++    if (dlsym_error) {
++            printf("Cannot load library %s: %s\n", aaudioLib, dlsym_error);
++            return NULL;
++    }
++    return handle;
++}
++
++void* loadSymbol(const char *sym) {
++        dlerror();
++        void *sym_func = dlsym(ldhandle, sym);
++        dlsym_error = dlerror();
++        if (dlsym_error) {
++            LOGE("Cannot load symbol %s: %s\n", sym, dlsym_error);
++            return NULL;
++        }
++        return sym_func;
++}
++
++void loadSymbols() {
++    createAAudioDevice = (createAAudioDevice_t) loadSymbol("createAAudioDevice");
++    destroyAaudioDevice = (destroyAaudioDevice_t) loadSymbol("destroyAaudioDevice");
++    writeAaudio = (writeAaudio_t) loadSymbol("writeAaudio");
++    getAaudioBuffer = (getAaudioBuffer_t) loadSymbol("getAaudioBuffer");
++}
++
++JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_nativeEnableAaudio(
++        JNIEnv* env, jobject thiz, 
++        int value, jstring aaudioLibName, jstring aaudioLibFullpath) {
++    printf("set enable aaudio: %d\n", value);
++    if (aaudioLibName != NULL)
++        aaudioLib = (*env)->GetStringUTFChars(env, aaudioLibName, 0);
++
++    if (aaudioLibFullpath != NULL)
++        aaudioLibPath = (*env)->GetStringUTFChars(env, aaudioLibFullpath, 0);
++    
++    enableAaudio = value;
++}
++
++#endif // LIMBO
++
+ int Android_JNI_OpenAudioDevice(int iscapture, int sampleRate, int is16Bit, int channelCount, int desiredBufferFrames)
+ {
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++	if(enableAaudio) {
++        ldhandle = loadLib();
++        if(ldhandle != NULL) {
++            loadSymbols();
++            if(createAAudioDevice != NULL) {
++                createAAudioDevice(sampleRate, channelCount, desiredBufferFrames);
++                return desiredBufferFrames;
++            }
++        }
++        enableAaudio = 0;
++        printf("Aaudio could not be loaded%d\n");
++	}
++#endif
+     jboolean audioBufferStereo;
+     int audioBufferFrames;
+     jobject jbufobj = NULL;
+@@ -1119,11 +1197,28 @@
+ 
+ void * Android_JNI_GetAudioBuffer(void)
+ {
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if(enableAaudio && getAaudioBuffer != NULL)
++        return getAaudioBuffer();
++#endif
+     return audioBufferPinned;
+ }
+ 
+ void Android_JNI_WriteAudioBuffer(void)
+ {
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if(enableAaudio && writeAaudio != NULL) {
++        writeAaudio();
++        return;
++    }
++#endif
++
++#ifdef __LIMBO__
++    if(audioBufferPinned == NULL) {
++        printf("buffer not ready!\n");
++        return;
++    }
++#endif
+     JNIEnv *mAudioEnv = Android_JNI_GetEnv();
+ 
+     if (audioBuffer16Bit) {
+@@ -1203,6 +1298,10 @@
+             audioBufferPinned = NULL;
+         }
+     }
++#if defined(__LIMBO__) && defined(__ENABLE_AAUDIO__)
++    if(enableAaudio && destroyAaudioDevice!=NULL)
++        destroyAaudioDevice();
++#endif
+ }
+ 
+ /* Test for an exception and call SDL_SetError with its detail if one occurs */
+--- a/src/events/SDL_mouse.c
++++ b/src/events/SDL_mouse.c
+@@ -655,6 +655,10 @@
+ void
+ SDL_WarpMouseInWindow(SDL_Window * window, int x, int y)
+ {
++#ifdef __LIMBO__
++    // LIMBO: we don't warp in limbo
++    return;
++#endif
+     SDL_Mouse *mouse = SDL_GetMouse();
+ 
+     if (window == NULL) {
+@@ -675,6 +679,11 @@
+ int
+ SDL_WarpMouseGlobal(int x, int y)
+ {
++#ifdef __LIMBO__
++    // LIMBO: we don't warp in limbo
++    printf("mouse global\n");
++    return 0;
++#endif
+     SDL_Mouse *mouse = SDL_GetMouse();
+ 
+     if (mouse->WarpMouseGlobal) {
+--- a/src/video/android/SDL_androidevents.c
++++ b/src/video/android/SDL_androidevents.c
+@@ -23,7 +23,7 @@
+ #if SDL_VIDEO_DRIVER_ANDROID
+ 
+ /* We're going to do this by default */
+-#define SDL_ANDROID_BLOCK_ON_PAUSE  1
++#define SDL_ANDROID_BLOCK_ON_PAUSE  0
+ 
+ #include "SDL_androidevents.h"
+ #include "SDL_events.h"
+--- a/src/video/android/SDL_androidvideo.c
++++ b/src/video/android/SDL_androidvideo.c
+@@ -48,6 +48,8 @@
+ static int Android_VideoInit(_THIS);
+ static void Android_VideoQuit(_THIS);
+ int Android_GetDisplayDPI(_THIS, SDL_VideoDisplay * display, float * ddpi, float * hdpi, float * vdpi);
++static void Android_GL_GetDrawableSize(_THIS, SDL_Window * window, int * w, int * h);
++static void Android_SetWindowSize(_THIS, SDL_Window * window);
+ 
+ #include "../SDL_egl_c.h"
+ #define Android_GLES_GetProcAddress SDL_EGL_GetProcAddress
+@@ -120,6 +122,12 @@
+ 
+     device->CreateSDLWindow = Android_CreateWindow;
+     device->SetWindowTitle = Android_SetWindowTitle;
++    /* Android has exactly one native window: the Activity's SurfaceView. The
++     * SDL window always covers the whole Surface, so requests from the guest
++     * (for example QEMU changing the emulated VGA resolution) must not shrink
++     * the SDL window. They only change the emulated display size, which is
++     * handled by the renderer's logical size / viewport. */
++    device->SetWindowSize = Android_SetWindowSize;
+     device->SetWindowFullscreen = Android_SetWindowFullscreen;
+     device->DestroyWindow = Android_DestroyWindow;
+     device->GetWindowWMInfo = Android_GetWindowWMInfo;
+@@ -136,6 +144,7 @@
+     device->GL_GetSwapInterval = Android_GLES_GetSwapInterval;
+     device->GL_SwapWindow = Android_GLES_SwapWindow;
+     device->GL_DeleteContext = Android_GLES_DeleteContext;
++    device->GL_GetDrawableSize = Android_GL_GetDrawableSize;
+ 
+ #if SDL_VIDEO_VULKAN
+     device->Vulkan_LoadLibrary = Android_Vulkan_LoadLibrary;
+@@ -208,6 +217,31 @@
+     return Android_JNI_GetDisplayDPI(ddpi, hdpi, vdpi);
+ }
+ 
++/* The SDL window on Android is always the full Activity Surface. Report the
++ * real Surface dimensions as the GL drawable size instead of whatever size a
++ * guest application asked the SDL window to have. */
++static void
++Android_GL_GetDrawableSize(_THIS, SDL_Window * window, int * w, int * h)
++{
++    if (w) {
++        *w = (Android_ScreenWidth > 0) ? Android_ScreenWidth : window->w;
++    }
++    if (h) {
++        *h = (Android_ScreenHeight > 0) ? Android_ScreenHeight : window->h;
++    }
++}
++
++static void
++Android_SetWindowSize(_THIS, SDL_Window * window)
++{
++    if (Android_ScreenWidth > 0 && Android_ScreenHeight > 0) {
++        window->w = Android_ScreenWidth;
++        window->h = Android_ScreenHeight;
++        window->windowed.w = Android_ScreenWidth;
++        window->windowed.h = Android_ScreenHeight;
++    }
++}
++
+ void
+ Android_SetScreenResolution(int width, int height, Uint32 format, float rate)
+ {

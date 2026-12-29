@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: sdl2
+Description: Simple DirectMedia Layer
+Version: 2.0.8
+Libs: -L${libdir} -lSDL2
+Cflags: -I${includedir}/SDL2 -D_REENTRANT
