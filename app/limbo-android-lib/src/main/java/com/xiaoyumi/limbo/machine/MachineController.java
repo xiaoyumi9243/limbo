@@ -583,6 +583,10 @@ public class MachineController {
         machineExecutor.setSdlRefreshRate(refreshMs, idle);
     }
 
+    public void setDisplaySource(int source) {
+        machineExecutor.setDisplaySource(source);
+    }
+
     public String getMachineName() {
         if (machineExecutor.getMachine() != null)
             return machineExecutor.getMachine().getName();

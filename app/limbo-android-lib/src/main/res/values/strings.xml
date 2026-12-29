@@ -374,6 +374,11 @@
     <string name="importBIOSInstructions">Select a BIOS file (bin, rom, etc..) to import.</string>
 
     <!-- QEMU monitor console -->
+    <string name="display_source">Display Source</string>
+    <string name="display_source_graphic">Graphic Display</string>
+    <string name="display_source_monitor">QEMU Monitor</string>
+    <string name="display_source_serial">Serial Port</string>
+    <string name="display_source_parallel">Parallel Port</string>
     <string name="qemu_monitor_menu">QEMU Monitor</string>
     <string name="qemu_monitor_title">QEMU Monitor</string>
     <string name="qemu_monitor_hint">Enter a monitor command, e.g. info status</string>

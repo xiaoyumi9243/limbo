@@ -38,6 +38,9 @@ void set_qemu_var(JNIEnv* env, jobject thiz, const char * var, jint jvalue);
 
 JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_nativeRefreshScreen(
                 JNIEnv* env, jobject thiz, jint jvalue);
+
+JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_nativeSetDisplaySource(
+                JNIEnv* env, jobject thiz, jint source);
                 
 JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_setvncrefreshrate(
 		JNIEnv* env, jobject thiz, jint jvalue);

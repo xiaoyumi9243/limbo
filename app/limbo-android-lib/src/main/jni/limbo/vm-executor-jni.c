@@ -107,6 +107,25 @@ JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_nativeRefreshScree
     set_qemu_var(env, thiz, "limbo_vga_full_update", jvalue);
 }
 
+JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_nativeSetDisplaySource(
+                JNIEnv* env, jobject thiz, jint source) {
+    typedef void (*set_source_t)(int);
+    set_source_t set_source;
+    const char *dlsym_error;
+
+    if (handle == NULL) {
+        return;
+    }
+    dlerror();
+    set_source = (set_source_t) dlsym(handle, "limbo_sdl_set_display_source");
+    dlsym_error = dlerror();
+    if (dlsym_error) {
+        LOGE("Cannot load symbol 'limbo_sdl_set_display_source': %s\n", dlsym_error);
+        return;
+    }
+    set_source((int) source);
+}
+
 JNIEXPORT void JNICALL Java_com_xiaoyumi_limbo_jni_VMExecutor_setvncrefreshrate(
 		JNIEnv* env, jobject thiz, jint jvalue) {
     set_qemu_var(env, thiz, "vnc_refresh_interval_inc", jvalue);

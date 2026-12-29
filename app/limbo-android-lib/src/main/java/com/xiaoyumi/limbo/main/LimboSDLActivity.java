@@ -148,7 +148,13 @@ public class LimboSDLActivity extends SDLActivity
                                 onBackPressed();
                                 return kotlin.Unit.INSTANCE;
                             }
-                        }, colors, composer, 0);
+                        }, colors,
+                        new kotlin.jvm.functions.Function1<Integer, kotlin.Unit>() {
+                            @Override public kotlin.Unit invoke(Integer source) {
+                                setDisplaySource(source == null ? 0 : source);
+                                return kotlin.Unit.INSTANCE;
+                            }
+                        }, composer, 0);
                 return kotlin.Unit.INSTANCE;
             }
         });
@@ -274,7 +280,7 @@ public class LimboSDLActivity extends SDLActivity
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemKeyboardMapper, R.drawable.ic_keyboard, getString(R.string.toggle_key_mapper)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemSendText, R.drawable.ic_keyboard, getString(R.string.button_send_text)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemSaveState, R.drawable.ic_pause, getString(R.string.save_state)));
-        items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemQemuMonitor, R.drawable.ic_terminal, getString(R.string.qemu_monitor_menu)));
+        items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemDisplaySource, R.drawable.ic_screen, getString(R.string.display_source)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemSnapshots, android.R.drawable.ic_menu_save, getString(R.string.snapshot_menu)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemReset, R.drawable.ic_reset, getString(R.string.reset)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemShutdown, R.drawable.ic_shutdown, getString(R.string.shutdown)));
@@ -282,6 +288,14 @@ public class LimboSDLActivity extends SDLActivity
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemViewLog, android.R.drawable.ic_menu_info_details, getString(R.string.view_log)));
         items.add(new com.xiaoyumi.limbo.compose.SdlMenuEntry(R.id.itemHelp, R.drawable.ic_help, getString(R.string.help)));
         return items;
+    }
+
+    private void setDisplaySource(int source) {
+        try {
+            MachineController.getInstance().setDisplaySource(source);
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not switch display source", t);
+        }
     }
 
     private void dispatchComposeMenu(int itemId) {
@@ -327,9 +341,6 @@ public class LimboSDLActivity extends SDLActivity
             toggleKeyMapper();
         } else if (itemId == R.id.itemSendText) {
             promptSendText();
-        } else if (itemId == R.id.itemQemuMonitor) {
-            KeyboardUtils.hideKeyboard(this, mSurface);
-            com.xiaoyumi.limbo.compose.ComposeMonitorHost.show(this);
         } else if (itemId == R.id.itemSnapshots) {
             KeyboardUtils.hideKeyboard(this, mSurface);
             com.xiaoyumi.limbo.compose.ComposeSnapshotHost.show(this);
@@ -472,9 +483,6 @@ public class LimboSDLActivity extends SDLActivity
             toggleKeyMapper();
         } else if (item.getItemId() == R.id.itemSendText) {
             promptSendText();
-        } else if (item.getItemId() == R.id.itemQemuMonitor) {
-            KeyboardUtils.hideKeyboard(this, mSurface);
-            com.xiaoyumi.limbo.compose.ComposeMonitorHost.show(this);
         } else if (item.getItemId() == R.id.itemSnapshots) {
             KeyboardUtils.hideKeyboard(this, mSurface);
             com.xiaoyumi.limbo.compose.ComposeSnapshotHost.show(this);

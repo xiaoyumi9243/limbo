@@ -117,11 +117,11 @@
         android:icon="@android:drawable/ic_menu_share"
         android:title="@string/ctrl_alt_del" />
 
-    <!-- Limbo: sends typed commands to the running QEMU HMP monitor -->
+    <!-- Limbo: switches between graphic display, QEMU monitor, serial and parallel consoles -->
     <item
-        android:id="@+id/itemQemuMonitor"
-        android:icon="@drawable/ic_terminal"
-        android:title="@string/qemu_monitor_menu" />
+        android:id="@+id/itemDisplaySource"
+        android:icon="@drawable/ic_screen"
+        android:title="@string/display_source" />
 
     <!-- Limbo: list/restore the qcow2 internal snapshots through QMP -->
     <item

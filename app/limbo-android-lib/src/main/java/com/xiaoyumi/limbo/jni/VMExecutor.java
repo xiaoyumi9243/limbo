@@ -108,6 +108,8 @@ class VMExecutor extends MachineExecutor {
 
     public native void nativeRefreshScreen(int value);
 
+    public native void nativeSetDisplaySource(int source);
+
     public native void nativeEnableAaudio(int value, String aaudioLibName, String aaudioLibPath);
 
     /**
@@ -265,12 +267,24 @@ private String getQemuLibrary() {
             paramsList.add(vncParam);
 
         } else {
-            //XXX: monitor, serial, and parallel display crashes cause SDL doesn't support more than 1 window
+            // Limbo: create off-screen QEMU text consoles for the display
+            // source switcher. SDL's Android backend only supports one native
+            // window, so only the graphic console creates the window and the
+            // other consoles are drawn into it on demand (see ui/sdl2-2d.c).
+            paramsList.add("-chardev");
+            paramsList.add("vc,id=limbo_serial_vc");
             paramsList.add("-serial");
-            paramsList.add("none");
+            paramsList.add("chardev:limbo_serial_vc");
 
+            paramsList.add("-chardev");
+            paramsList.add("vc,id=limbo_parallel_vc");
             paramsList.add("-parallel");
-            paramsList.add("none");
+            paramsList.add("chardev:limbo_parallel_vc");
+
+            paramsList.add("-chardev");
+            paramsList.add("vc,id=limbo_monitor_vc");
+            paramsList.add("-monitor");
+            paramsList.add("chardev:limbo_monitor_vc");
         }
 
         // Limbo: expose the human monitor (HMP) on an app-private unix socket
@@ -1182,6 +1196,14 @@ private String getQemuLibrary() {
     }
 
     @Override
+    public void setDisplaySource(int source) {
+        try {
+            nativeSetDisplaySource(source);
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not switch display source", t);
+        }
+    }
+
     public synchronized void updateDisplay(int width, int height, int orientation) {
         if (!LimboSettingsManager.getPreventMouseOutOfBounds(LimboApplication.getInstance())) {
             return;

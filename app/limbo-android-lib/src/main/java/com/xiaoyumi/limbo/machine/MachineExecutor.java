@@ -74,6 +74,8 @@ public abstract class MachineExecutor {
 
     public abstract void updateDisplay(int width, int height, int orientation);
 
+    public abstract void setDisplaySource(int source);
+
     public abstract void setFullscreen();
 
     public abstract void ignoreBreakpointInvalidation(int value);

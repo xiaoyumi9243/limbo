@@ -33,6 +33,22 @@
  #include "qapi/error.h"
  #include "chardev/char.h"
  #include "io/channel-file.h"
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -59,6 +59,13 @@
+ void sdl2_window_resize(struct sdl2_console *scon);
+ void sdl2_poll_events(struct sdl2_console *scon);
+ 
++#ifdef __ANDROID__
++void limbo_sdl_set_display_source(int source);
++int sdl2_android_active_console(void);
++struct sdl2_console *sdl2_get_console(int idx);
++void sdl2_android_activate_console(int idx);
++#endif
++
+ void sdl2_process_key(struct sdl2_console *scon,
+                       SDL_KeyboardEvent *ev);
+ void sdl2_release_modifiers(struct sdl2_console *scon);
 --- a/ui/console.c
 +++ b/ui/console.c
 @@ -41,6 +41,20 @@
@@ -58,7 +74,7 @@
  typedef struct QemuGraphicConsole {
 --- a/ui/sdl2.c
 +++ b/ui/sdl2.c
-@@ -34,6 +34,16 @@
+@@ -34,9 +34,54 @@
  #include "sysemu/sysemu.h"
  #include "qemu/log.h"
  
@@ -75,7 +91,45 @@
  static int sdl2_num_outputs;
  static struct sdl2_console *sdl2_console;
  
-@@ -54,8 +64,14 @@
++#ifdef __ANDROID__
++/* LIMBO: Android/SDL supports only one native window, so the text consoles
++ * (QEMU monitor, serial, parallel) all share console 0's window and renderer.
++ * The Java side asks for a display source over JNI; the request is picked up
++ * by the normal SDL refresh loop and applied on the QEMU main thread. */
++static int limbo_display_source;
++static volatile int limbo_pending_display_source = -1;
++static int limbo_console_index[4] = { 0, -1, -1, -1 };
++
++void limbo_sdl_set_display_source(int source)
++{
++    if (source < 0 || source > 3) {
++        return;
++    }
++    limbo_pending_display_source = source;
++}
++
++int sdl2_android_active_console(void)
++{
++    int idx = limbo_console_index[limbo_display_source];
++    if (idx < 0 || idx >= sdl2_num_outputs) {
++        return 0;
++    }
++    return idx;
++}
++
++struct sdl2_console *sdl2_get_console(int idx)
++{
++    if (!sdl2_console || idx < 0 || idx >= sdl2_num_outputs) {
++        return NULL;
++    }
++    return &sdl2_console[idx];
++}
++#endif
++
+ static SDL_Surface *guest_sprite_surface;
+ static int gui_grab; /* if true, all keyboard/mouse events are grabbed */
+ static bool alt_grab;
+@@ -54,8 +99,14 @@
  static Notifier mouse_mode_notifier;
  
  #define SDL2_REFRESH_INTERVAL_BUSY 10
@@ -90,7 +144,46 @@
  
  /* introduced in SDL 2.0.10 */
  #ifndef SDL_HINT_RENDER_BATCHING
-@@ -300,6 +316,69 @@
+@@ -66,6 +117,20 @@
+ 
+ static struct sdl2_console *get_scon_from_window(uint32_t window_id)
+ {
++#ifdef __ANDROID__
++    int active;
++    if (!sdl2_console || sdl2_num_outputs <= 0 || !sdl2_console[0].real_window) {
++        return NULL;
++    }
++    if (window_id != SDL_GetWindowID(sdl2_console[0].real_window)) {
++        return NULL;
++    }
++    active = sdl2_android_active_console();
++    if (active < 0 || active >= sdl2_num_outputs) {
++        return NULL;
++    }
++    return &sdl2_console[active];
++#else
+     int i;
+     for (i = 0; i < sdl2_num_outputs; i++) {
+         if (sdl2_console[i].real_window == SDL_GetWindowFromID(window_id)) {
+@@ -73,6 +138,7 @@
+         }
+     }
+     return NULL;
++#endif
+ }
+ 
+ void sdl2_window_create(struct sdl2_console *scon)
+@@ -153,6 +219,9 @@
+ 
+ static void sdl2_redraw(struct sdl2_console *scon)
+ {
++#ifdef __ANDROID__
++    scon = &sdl2_console[sdl2_android_active_console()];
++#endif
+     if (scon->opengl) {
+ #ifdef CONFIG_OPENGL
+         sdl2_gl_redraw(scon);
+@@ -300,6 +369,69 @@
      }
  }
  
@@ -160,7 +253,7 @@
  static void sdl_send_mouse_event(struct sdl2_console *scon, int dx, int dy,
                                   int x, int y, int state)
  {
-@@ -318,10 +397,12 @@
+@@ -318,10 +450,12 @@
      }
  
      if (qemu_input_is_absolute(scon->dcl.con)) {
@@ -175,7 +268,7 @@
      } else {
          if (guest_cursor) {
              x -= guest_x;
-@@ -588,6 +669,12 @@
+@@ -588,6 +722,12 @@
          }
          sdl2_redraw(scon);
          break;
@@ -188,7 +281,7 @@
      case SDL_WINDOWEVENT_EXPOSED:
          sdl2_redraw(scon);
          break;
-@@ -613,6 +700,7 @@
+@@ -613,6 +753,7 @@
          break;
      case SDL_WINDOWEVENT_RESTORED:
          update_displaychangelistener(&scon->dcl, GUI_REFRESH_INTERVAL_DEFAULT);
@@ -196,7 +289,7 @@
          break;
      case SDL_WINDOWEVENT_MINIMIZED:
          update_displaychangelistener(&scon->dcl, 500);
-@@ -631,9 +719,6 @@
+@@ -631,9 +772,6 @@
              scon->hidden = true;
          }
          break;
@@ -206,7 +299,28 @@
      case SDL_WINDOWEVENT_HIDDEN:
          scon->hidden = true;
          break;
-@@ -690,11 +775,31 @@
+@@ -646,6 +784,20 @@
+     bool allow_close = true;
+     int idle = 1;
+ 
++#ifdef __ANDROID__
++    if (limbo_pending_display_source >= 0) {
++        int source = limbo_pending_display_source;
++        int idx;
++        limbo_pending_display_source = -1;
++        idx = (source >= 0 && source <= 3) ? limbo_console_index[source] : -1;
++        if (idx >= 0 && idx < sdl2_num_outputs &&
++            idx != sdl2_android_active_console()) {
++            limbo_display_source = source;
++            sdl2_android_activate_console(idx);
++        }
++    }
++#endif
++
+     if (scon->last_vm_running != runstate_is_running()) {
+         scon->last_vm_running = runstate_is_running();
+         sdl_update_caption(scon);
+@@ -690,11 +842,31 @@
          case SDL_WINDOWEVENT:
              handle_windowevent(ev);
              break;
@@ -238,7 +352,7 @@
      if (idle) {
          if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
              scon->idle_counter++;
-@@ -706,6 +811,7 @@
+@@ -706,6 +878,7 @@
          scon->idle_counter = 0;
          scon->dcl.update_interval = SDL2_REFRESH_INTERVAL_BUSY;
      }
@@ -246,6 +360,369 @@
  }
  
  static void sdl_mouse_warp(DisplayChangeListener *dcl,
+@@ -875,6 +1048,33 @@
+     if (sdl2_num_outputs == 0) {
+         return;
+     }
++#ifdef __ANDROID__
++    limbo_display_source = 0;
++    limbo_pending_display_source = -1;
++    limbo_console_index[0] = 0;
++    limbo_console_index[1] = -1;
++    limbo_console_index[2] = -1;
++    limbo_console_index[3] = -1;
++    for (i = 0; i < sdl2_num_outputs; i++) {
++        QemuConsole *con = qemu_console_lookup_by_index(i);
++        char *label;
++        if (!con || !QEMU_IS_TEXT_CONSOLE(con)) {
++            continue;
++        }
++        label = qemu_console_get_label(con);
++        if (label && strcmp(label, "limbo_monitor_vc") == 0) {
++            limbo_console_index[1] = i;
++        } else if (label && strcmp(label, "limbo_serial_vc") == 0) {
++            limbo_console_index[2] = i;
++        } else if (label && strcmp(label, "limbo_parallel_vc") == 0) {
++            limbo_console_index[3] = i;
++        }
++        g_free(label);
++    }
++    fprintf(stderr, "limbo: display sources vga=%d monitor=%d serial=%d parallel=%d\n",
++            limbo_console_index[0], limbo_console_index[1],
++            limbo_console_index[2], limbo_console_index[3]);
++#endif
+     sdl2_console = g_new0(struct sdl2_console, sdl2_num_outputs);
+     for (i = 0; i < sdl2_num_outputs; i++) {
+         QemuConsole *con = qemu_console_lookup_by_index(i);
+@@ -911,6 +1111,15 @@
+ #endif
+     }
+ 
++#ifdef __ANDROID__
++    /* Only console 0 owns the single SDL window; let the other consoles reuse
++     * it for caption/fullscreen helpers while their drawing goes through the
++     * primary renderer in sdl2-2d.c. */
++    for (i = 1; i < sdl2_num_outputs; i++) {
++        sdl2_console[i].real_window = sdl2_console[0].real_window;
++    }
++#endif
++
+ #ifdef CONFIG_SDL_IMAGE
+     dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/128x128/apps/qemu.png");
+     icon = IMG_Load(dir);
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -28,18 +28,71 @@
+ #include "ui/input.h"
+ #include "ui/sdl2.h"
+ 
++#ifdef __ANDROID__
++static bool sdl2_android_is_active(struct sdl2_console *scon)
++{
++    return scon->idx == sdl2_android_active_console();
++}
++#endif
++
++static int sdl2_2d_texture_format(DisplaySurface *surface)
++{
++    switch (surface_format(surface)) {
++    case PIXMAN_x1r5g5b5:
++        return SDL_PIXELFORMAT_ARGB1555;
++    case PIXMAN_r5g6b5:
++        return SDL_PIXELFORMAT_RGB565;
++    case PIXMAN_a8r8g8b8:
++    case PIXMAN_x8r8g8b8:
++        return SDL_PIXELFORMAT_ARGB8888;
++    case PIXMAN_a8b8g8r8:
++    case PIXMAN_x8b8g8r8:
++        return SDL_PIXELFORMAT_ABGR8888;
++    case PIXMAN_r8g8b8a8:
++    case PIXMAN_r8g8b8x8:
++        return SDL_PIXELFORMAT_RGBA8888;
++    case PIXMAN_b8g8r8x8:
++        return SDL_PIXELFORMAT_BGRX8888;
++    case PIXMAN_b8g8r8a8:
++        return SDL_PIXELFORMAT_BGRA8888;
++    default:
++        g_assert_not_reached();
++    }
++}
++
++static SDL_Texture *sdl2_2d_create_texture(SDL_Renderer *renderer,
++                                           DisplaySurface *surface)
++{
++    return SDL_CreateTexture(renderer, sdl2_2d_texture_format(surface),
++                             SDL_TEXTUREACCESS_STREAMING,
++                             surface_width(surface),
++                             surface_height(surface));
++}
++
+ void sdl2_2d_update(DisplayChangeListener *dcl,
+                     int x, int y, int w, int h)
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
++    struct sdl2_console *target = scon;
+     DisplaySurface *surf = scon->surface;
+     SDL_Rect rect;
+     size_t surface_data_offset;
++
+     assert(!scon->opengl);
+ 
++#ifdef __ANDROID__
++    if (!sdl2_android_is_active(scon)) {
++        return;
++    }
++    target = sdl2_get_console(0);
++    if (!target || !target->real_renderer || !target->texture) {
++        return;
++    }
++#else
+     if (!scon->texture) {
+         return;
+     }
++#endif
+ 
+     surface_data_offset = surface_bytes_per_pixel(surf) * x +
+                           surface_stride(surf) * y;
+@@ -48,34 +101,79 @@
+     rect.w = w;
+     rect.h = h;
+ 
+-    SDL_UpdateTexture(scon->texture, &rect,
++    SDL_UpdateTexture(target->texture, &rect,
+                       surface_data(surf) + surface_data_offset,
+                       surface_stride(surf));
+-    SDL_RenderClear(scon->real_renderer);
+-    SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
+-    SDL_RenderPresent(scon->real_renderer);
++    SDL_RenderClear(target->real_renderer);
++    SDL_RenderCopy(target->real_renderer, target->texture, NULL, NULL);
++    SDL_RenderPresent(target->real_renderer);
+ }
+ 
++#ifdef __ANDROID__
++/* All Android consoles share the single SDL window owned by console 0.
++ * Rebinding recreates the streaming texture for the selected console's
++ * current surface and redraws it immediately. */
++static void sdl2_android_bind_active(void)
++{
++    struct sdl2_console *target = sdl2_get_console(0);
++    struct sdl2_console *src = sdl2_get_console(sdl2_android_active_console());
++    DisplaySurface *surface;
++
++    if (!target || !src || !src->surface || !target->real_renderer) {
++        return;
++    }
++    surface = src->surface;
++    if (target->texture) {
++        SDL_DestroyTexture(target->texture);
++        target->texture = NULL;
++    }
++    SDL_RenderSetLogicalSize(target->real_renderer,
++                             surface_width(surface),
++                             surface_height(surface));
++    target->texture = sdl2_2d_create_texture(target->real_renderer, surface);
++    if (target->texture) {
++        sdl2_2d_update(&src->dcl, 0, 0,
++                       surface_width(surface), surface_height(surface));
++    }
++}
++
++void sdl2_android_activate_console(int idx)
++{
++    (void)idx;
++    sdl2_android_bind_active();
++}
++#endif
++
+ void sdl2_2d_switch(DisplayChangeListener *dcl,
+                     DisplaySurface *new_surface)
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+     DisplaySurface *old_surface = scon->surface;
+-    int format = 0;
+ 
+     assert(!scon->opengl);
+ 
+     scon->surface = new_surface;
+ 
+-    if (scon->texture) {
+-        SDL_DestroyTexture(scon->texture);
+-        scon->texture = NULL;
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        /* Text consoles never own an SDL window on Android; their surfaces
++         * stay off-screen until selected as the display source. */
++        if (sdl2_android_is_active(scon)) {
++            sdl2_android_bind_active();
++        }
++        return;
+     }
+-
++    if (!sdl2_android_is_active(scon)) {
++        /* Graphic surface changed while another source is shown; keep the
++         * new surface and apply it when switching back. */
++        return;
++    }
++#else
+     if (surface_is_placeholder(new_surface) && qemu_console_get_index(dcl->con)) {
+         sdl2_window_destroy(scon);
+         return;
+     }
++#endif
+ 
+     if (!scon->real_window) {
+         sdl2_window_create(scon);
+@@ -85,43 +183,20 @@
+         sdl2_window_resize(scon);
+     }
+ 
++#ifdef __ANDROID__
++    sdl2_android_bind_active();
++#else
+     SDL_RenderSetLogicalSize(scon->real_renderer,
+                              surface_width(new_surface),
+                              surface_height(new_surface));
+ 
+-    switch (surface_format(scon->surface)) {
+-    case PIXMAN_x1r5g5b5:
+-        format = SDL_PIXELFORMAT_ARGB1555;
+-        break;
+-    case PIXMAN_r5g6b5:
+-        format = SDL_PIXELFORMAT_RGB565;
+-        break;
+-    case PIXMAN_a8r8g8b8:
+-    case PIXMAN_x8r8g8b8:
+-        format = SDL_PIXELFORMAT_ARGB8888;
+-        break;
+-    case PIXMAN_a8b8g8r8:
+-    case PIXMAN_x8b8g8r8:
+-        format = SDL_PIXELFORMAT_ABGR8888;
+-        break;
+-    case PIXMAN_r8g8b8a8:
+-    case PIXMAN_r8g8b8x8:
+-        format = SDL_PIXELFORMAT_RGBA8888;
+-        break;
+-    case PIXMAN_b8g8r8x8:
+-        format = SDL_PIXELFORMAT_BGRX8888;
+-        break;
+-    case PIXMAN_b8g8r8a8:
+-        format = SDL_PIXELFORMAT_BGRA8888;
+-        break;
+-    default:
+-        g_assert_not_reached();
++    if (scon->texture) {
++        SDL_DestroyTexture(scon->texture);
++        scon->texture = NULL;
+     }
+-    scon->texture = SDL_CreateTexture(scon->real_renderer, format,
+-                                      SDL_TEXTUREACCESS_STREAMING,
+-                                      surface_width(new_surface),
+-                                      surface_height(new_surface));
++    scon->texture = sdl2_2d_create_texture(scon->real_renderer, new_surface);
+     sdl2_2d_redraw(scon);
++#endif
+ }
+ 
+ void sdl2_2d_refresh(DisplayChangeListener *dcl)
+@@ -140,6 +215,11 @@
+     if (!scon->surface) {
+         return;
+     }
++#ifdef __ANDROID__
++    if (!sdl2_android_is_active(scon)) {
++        return;
++    }
++#endif
+     sdl2_2d_update(&scon->dcl, 0, 0,
+                    surface_width(scon->surface),
+                    surface_height(scon->surface));
+--- a/ui/sdl2-input.c
++++ b/ui/sdl2-input.c
+@@ -29,6 +29,66 @@
+ #include "ui/sdl2.h"
+ #include "trace.h"
+ 
++#ifdef __ANDROID__
++/* LIMBO: Limbo's Android keyboard path forwards key events (and not SDL
++ * text input events) to SDL.  Translate the printable US-layout keys so the
++ * QEMU monitor / serial / parallel text consoles can be typed into. */
++static int sdl2_qcode_to_ascii(int qcode, bool shift)
++{
++    switch (qcode) {
++    case Q_KEY_CODE_A: return shift ? 'A' : 'a';
++    case Q_KEY_CODE_B: return shift ? 'B' : 'b';
++    case Q_KEY_CODE_C: return shift ? 'C' : 'c';
++    case Q_KEY_CODE_D: return shift ? 'D' : 'd';
++    case Q_KEY_CODE_E: return shift ? 'E' : 'e';
++    case Q_KEY_CODE_F: return shift ? 'F' : 'f';
++    case Q_KEY_CODE_G: return shift ? 'G' : 'g';
++    case Q_KEY_CODE_H: return shift ? 'H' : 'h';
++    case Q_KEY_CODE_I: return shift ? 'I' : 'i';
++    case Q_KEY_CODE_J: return shift ? 'J' : 'j';
++    case Q_KEY_CODE_K: return shift ? 'K' : 'k';
++    case Q_KEY_CODE_L: return shift ? 'L' : 'l';
++    case Q_KEY_CODE_M: return shift ? 'M' : 'm';
++    case Q_KEY_CODE_N: return shift ? 'N' : 'n';
++    case Q_KEY_CODE_O: return shift ? 'O' : 'o';
++    case Q_KEY_CODE_P: return shift ? 'P' : 'p';
++    case Q_KEY_CODE_Q: return shift ? 'Q' : 'q';
++    case Q_KEY_CODE_R: return shift ? 'R' : 'r';
++    case Q_KEY_CODE_S: return shift ? 'S' : 's';
++    case Q_KEY_CODE_T: return shift ? 'T' : 't';
++    case Q_KEY_CODE_U: return shift ? 'U' : 'u';
++    case Q_KEY_CODE_V: return shift ? 'V' : 'v';
++    case Q_KEY_CODE_W: return shift ? 'W' : 'w';
++    case Q_KEY_CODE_X: return shift ? 'X' : 'x';
++    case Q_KEY_CODE_Y: return shift ? 'Y' : 'y';
++    case Q_KEY_CODE_Z: return shift ? 'Z' : 'z';
++    case Q_KEY_CODE_0: return shift ? ')' : '0';
++    case Q_KEY_CODE_1: return shift ? '!' : '1';
++    case Q_KEY_CODE_2: return shift ? '@' : '2';
++    case Q_KEY_CODE_3: return shift ? '#' : '3';
++    case Q_KEY_CODE_4: return shift ? '$' : '4';
++    case Q_KEY_CODE_5: return shift ? '%' : '5';
++    case Q_KEY_CODE_6: return shift ? '^' : '6';
++    case Q_KEY_CODE_7: return shift ? '&' : '7';
++    case Q_KEY_CODE_8: return shift ? '*' : '8';
++    case Q_KEY_CODE_9: return shift ? '(' : '9';
++    case Q_KEY_CODE_SPC: return ' ';
++    case Q_KEY_CODE_MINUS: return shift ? '_' : '-';
++    case Q_KEY_CODE_EQUAL: return shift ? '+' : '=';
++    case Q_KEY_CODE_BRACKET_LEFT: return shift ? '{' : '[';
++    case Q_KEY_CODE_BRACKET_RIGHT: return shift ? '}' : ']';
++    case Q_KEY_CODE_BACKSLASH: return shift ? '|' : '\\';
++    case Q_KEY_CODE_SEMICOLON: return shift ? ':' : ';';
++    case Q_KEY_CODE_APOSTROPHE: return shift ? '"' : '\'';
++    case Q_KEY_CODE_GRAVE_ACCENT: return shift ? '~' : '`';
++    case Q_KEY_CODE_COMMA: return shift ? '<' : ',';
++    case Q_KEY_CODE_DOT: return shift ? '>' : '.';
++    case Q_KEY_CODE_SLASH: return shift ? '?' : '/';
++    default: return 0;
++    }
++}
++#endif
++
+ void sdl2_process_key(struct sdl2_console *scon,
+                       SDL_KeyboardEvent *ev)
+ {
+@@ -52,6 +112,16 @@
+                 qemu_text_console_put_keysym(s, '\n');
+                 break;
+             default:
++#ifdef __ANDROID__
++                if (!ctrl) {
++                    int ch = sdl2_qcode_to_ascii(qcode,
++                        qkbd_state_modifier_get(scon->kbd, QKBD_MOD_SHIFT));
++                    if (ch) {
++                        qemu_text_console_put_keysym(s, ch);
++                        break;
++                    }
++                }
++#endif
+                 qemu_text_console_put_qcode(s, qcode, ctrl);
+                 break;
+             }
 --- a/ui/sdl2-gl.c
 +++ b/ui/sdl2-gl.c
 @@ -53,7 +53,11 @@

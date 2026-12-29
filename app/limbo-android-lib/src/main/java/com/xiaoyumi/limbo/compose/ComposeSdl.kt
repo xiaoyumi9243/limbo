@@ -22,7 +22,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -52,9 +54,12 @@ fun SdlTopBar(
     menuItems: List<SdlMenuEntry>,
     onMenuAction: (Int) -> Unit,
     onBack: () -> Unit,
-    colors: androidx.compose.material3.ColorScheme
+    colors: androidx.compose.material3.ColorScheme,
+    onDisplaySource: (Int) -> Unit
 ) {
     if (!toolbarVisible.value) return
+    var showDisplaySource by remember { mutableStateOf(false) }
+    var currentDisplaySource by remember { mutableIntStateOf(0) }
     MaterialTheme(colors, motionScheme = androidx.compose.material3.MotionScheme.expressive()) {
         TopAppBar(
             title = { Text(stringResource(R.string.app_name), color = Color.White) },
@@ -79,12 +84,71 @@ fun SdlTopBar(
                             DropdownMenuItem(
                                 text = { Text(item.title) },
                                 leadingIcon = { Icon(painterResource(item.icon), null) },
-                                onClick = { expanded = false; onMenuAction(item.id) })
+                                onClick = {
+                                    expanded = false
+                                    if (item.id == R.id.itemDisplaySource) {
+                                        showDisplaySource = true
+                                    } else {
+                                        onMenuAction(item.id)
+                                    }
+                                })
                         }
                     }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+        )
+    }
+    if (showDisplaySource) {
+        DisplaySourceDialog(
+            current = currentDisplaySource,
+            onSelect = { source ->
+                currentDisplaySource = source
+                showDisplaySource = false
+                onDisplaySource(source)
+            },
+            onDismiss = { showDisplaySource = false }
+        )
+    }
+}
+
+@Composable
+fun DisplaySourceDialog(
+    current: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    LimboTheme {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.display_source)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    listOf(
+                        0 to R.string.display_source_graphic,
+                        1 to R.string.display_source_monitor,
+                        2 to R.string.display_source_serial,
+                        3 to R.string.display_source_parallel
+                    ).forEach { (source, labelRes) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(source) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = current == source, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(labelRes))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.Cancel))
+                }
+            }
         )
     }
 }

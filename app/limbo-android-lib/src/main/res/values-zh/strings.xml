@@ -100,6 +100,11 @@
     <string name="volume">音量</string>
 
     <!-- QEMU 监视器 -->
+    <string name="display_source">画面源</string>
+    <string name="display_source_graphic">图形界面</string>
+    <string name="display_source_monitor">QEMU 监视器</string>
+    <string name="display_source_serial">串口</string>
+    <string name="display_source_parallel">并口</string>
     <string name="qemu_monitor_menu">QEMU 监视器</string>
     <string name="qemu_monitor_title">QEMU 监视器</string>
     <string name="qemu_monitor_hint">输入 monitor 命令，例如 info status</string>
