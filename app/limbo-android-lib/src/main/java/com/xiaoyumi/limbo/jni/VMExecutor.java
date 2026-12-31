@@ -456,13 +456,15 @@ private String getQemuLibrary() {
                 && machineType == null) {
             machineType = "pc";
         } else if ((LimboApplication.arch == Config.Arch.ppc || LimboApplication.arch == Config.Arch.ppc64)
-                && machineType.equals("Default")) {
+                && "Default".equals(machineType)) {
             machineType = null;
-        } else if (LimboApplication.arch == Config.Arch.arm64
-                && (machineType == null || machineType.equals("Default"))) {
-            machineType = null;
+        } else if (LimboApplication.arch == Config.Arch.arm64) {
+            // AArch64 must always use the virt board matching the AAVMF firmware.
+            if (machineType == null || "Default".equals(machineType)
+                    || !machineType.startsWith("virt") && !machineType.equals("sbsa-ref"))
+                machineType = "virt";
         } else if ((LimboApplication.arch == Config.Arch.sparc || LimboApplication.arch == Config.Arch.sparc64)
-                && machineType.equals("Default")) {
+                && "Default".equals(machineType)) {
             machineType = null;
         }
         return machineType;
@@ -549,30 +551,32 @@ private String getQemuLibrary() {
      * image has to be writable so the guest keeps its NVRAM settings between boots, therefore both
      * are copied out of the APK assets into the app private directory once.
      */
-    private void addFirmwareOptions(Context context, ArrayList<String> paramsList) {
+    private void addFirmwareOptions(Context context, ArrayList<String> paramsList) throws Exception {
         if (LimboApplication.arch == Config.Arch.arm64) {
             // Direct kernel boot (Linux) does not need the UEFI firmware.
             String kernel = getKernel();
             if (kernel != null && !kernel.isEmpty())
                 return;
-            // The QEMU virt machine uses EDK2 AAVMF UEFI firmware for AArch64 guests.
+            // AArch64 has no built-in BIOS: always boot with the ARM64 EDK2 AAVMF
+            // firmware matching the virt machine. Never fall back to launching
+            // without firmware, which leaves the guest without any display output.
             File dir = new File(context.getFilesDir(), "firmware");
             if (!dir.exists() && !dir.mkdirs()) {
-                Log.e(TAG, "Could not create firmware directory: " + dir);
-                return;
+                throw new Exception("Could not create firmware directory: " + dir);
             }
             File efi = new File(dir, "QEMU_EFI.fd");
             try {
-                copyAsset(context, "firmware/QEMU_EFI.fd", efi);
-                paramsList.add("-bios");
-                paramsList.add(efi.getAbsolutePath());
+                copyAssetVerified(context, "firmware/QEMU_EFI.fd", efi);
             } catch (Exception e) {
                 Log.e(TAG, "Could not install AArch64 firmware: " + e);
+                throw new Exception("AArch64 requires ARM64 UEFI firmware (QEMU_EFI.fd): " + e);
             }
+            paramsList.add("-bios");
+            paramsList.add(efi.getAbsolutePath());
             return;
         }
         String firmware = getMachine().getFirmware();
-        if (firmware == null || firmware.equals("Default"))
+        if (firmware == null || firmware.equals("Default") || firmware.equals("AAVMF"))
             return;
 
         String base = firmware.equals("OVMF ia32") ? "OVMF32" : "OVMF";
@@ -598,6 +602,32 @@ private String getQemuLibrary() {
         paramsList.add("if=pflash,format=raw,unit=1,file=" + vars.getAbsolutePath());
     }
 
+    private void copyAssetVerified(Context context, String assetName, File target) throws Exception {
+        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+        if (tmp.exists())
+            tmp.delete();
+        InputStream is = context.getAssets().open(assetName);
+        FileOutputStream os = new FileOutputStream(tmp);
+        try {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = is.read(buffer)) != -1)
+                os.write(buffer, 0, read);
+        } finally {
+            os.close();
+            is.close();
+        }
+        if (!tmp.exists() || tmp.length() < 1024 * 1024) {
+            tmp.delete();
+            throw new Exception("Firmware asset is empty or truncated: " + assetName);
+        }
+        if (target.exists() && !target.delete())
+            throw new Exception("Could not replace stale firmware: " + target);
+        if (!tmp.renameTo(target))
+            throw new Exception("Could not install firmware: " + target);
+        Log.d(TAG, "Installed firmware asset " + assetName + " -> " + target);
+    }
+
     private void copyAsset(Context context, String assetName, File target) throws Exception {
         if (target.exists())
             return;
@@ -616,21 +646,28 @@ private String getQemuLibrary() {
     }
 
     private void addGraphicsOptions(ArrayList<String> paramsList) {
-        if (getMachine().getVga() != null) {
-            if (getMachine().getVga().equals("Default")) {
+        String vga = getMachine().getVga();
+        if (LimboApplication.arch == Config.Arch.arm64
+                && (vga == null || vga.isEmpty() || "Default".equals(vga)
+                    || "std".equals(vga))) {
+            // AArch64 virt has no legacy VGA; always expose a virtio-gpu display.
+            vga = "virtio-gpu-pci";
+        }
+        if (vga != null) {
+            if (vga.equals("Default")) {
                 //do nothing
-            } else if (getMachine().getVga().equals("virtio-gpu-pci")
-                    || getMachine().getVga().equals("virtio-vga")) {
+            } else if (vga.equals("virtio-gpu-pci")
+                    || vga.equals("virtio-vga")) {
                 // only one VGA adapter may exist, so switch the default one off first
                 paramsList.add("-vga");
                 paramsList.add("none");
                 paramsList.add("-device");
-                paramsList.add(getMachine().getVga());
-            } else if (getMachine().getVga().equals("nographic")) {
+                paramsList.add(vga);
+            } else if (vga.equals("nographic")) {
                 paramsList.add("-nographic");
             } else {
                 paramsList.add("-vga");
-                paramsList.add(getMachine().getVga());
+                paramsList.add(vga);
             }
         }
     }

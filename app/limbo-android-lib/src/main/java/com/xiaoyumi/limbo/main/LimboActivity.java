@@ -525,8 +525,8 @@ public class LimboActivity extends AppCompatActivity
             public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
                 if (getMachine() == null)
                     return;
-                if (position >= 0 && position < FIRMWARE_VALUES.length)
-                    notifyFieldChange(MachineProperty.FIRMWARE, FIRMWARE_VALUES[position]);
+                if (position >= 0 && position < mFirmwareValues.length)
+                    notifyFieldChange(MachineProperty.FIRMWARE, mFirmwareValues[position]);
             }
 
             public void onNothingSelected(AdapterView<?> parentView) {
@@ -2847,13 +2847,22 @@ public class LimboActivity extends AppCompatActivity
     }
 
     /** canonical firmware ids stored in the DB, independent of the UI language */
-    private static final String[] FIRMWARE_VALUES = {"Default", "OVMF x64", "OVMF ia32"};
+    private String[] mFirmwareValues = {"Default", "OVMF x64", "OVMF ia32"};
 
     private void populateFirmware() {
+        boolean isArm64 = getMachine() != null
+                && Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64;
         ArrayList<String> labels = new ArrayList<>();
-        labels.add(getString(R.string.firmware_default));
-        labels.add(getString(R.string.firmware_ovmf_x64));
-        labels.add(getString(R.string.firmware_ovmf_ia32));
+        if (isArm64) {
+            // AArch64 has no built-in BIOS; only the ARM64 AAVMF UEFI firmware is valid.
+            mFirmwareValues = new String[]{"AAVMF"};
+            labels.add(getString(R.string.firmware_aavmf));
+        } else {
+            mFirmwareValues = new String[]{"Default", "OVMF x64", "OVMF ia32"};
+            labels.add(getString(R.string.firmware_default));
+            labels.add(getString(R.string.firmware_ovmf_x64));
+            labels.add(getString(R.string.firmware_ovmf_ia32));
+        }
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, labels);
         adapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
@@ -2865,8 +2874,8 @@ public class LimboActivity extends AppCompatActivity
             return;
         String value = getMachine().getFirmware();
         int index = 0;
-        for (int i = 0; i < FIRMWARE_VALUES.length; i++) {
-            if (FIRMWARE_VALUES[i].equals(value)) {
+        for (int i = 0; i < mFirmwareValues.length; i++) {
+            if (mFirmwareValues[i].equals(value)) {
                 index = i;
                 break;
             }

@@ -652,6 +652,23 @@ public class Machine extends Observable {
         return firmware;
     }
 
+    /** AArch64 has no built-in BIOS: force the matching AAVMF UEFI firmware.
+     *  x86 machines must never keep the ARM firmware setting. */
+    public void normalizeFirmwareForArch() {
+        Config.Arch a = Config.Arch.fromMachineArch(arch);
+        if (a == Config.Arch.arm64) {
+            if (!"AAVMF".equals(firmware))
+                setFirmware("AAVMF");
+            if (vga == null || vga.isEmpty() || "Default".equals(vga)) {
+                vga = "virtio-gpu-pci";
+                setChanged();
+                notifyChanged(MachineProperty.VGA, vga);
+            }
+        } else if ("AAVMF".equals(firmware)) {
+            setFirmware("Default");
+        }
+    }
+
     void setFirmware(String firmware) {
         if (this.firmware == null || !this.firmware.equals(firmware)) {
             this.firmware = firmware;
@@ -715,11 +732,14 @@ public class Machine extends Observable {
             networkCard = "Default";
             disableTSC = 0;
             vga = "virtio-gpu-pci";
+            firmware = "AAVMF";
         } else if (LimboApplication.arch == Config.Arch.arm) {
             arch = "aarch64";
             machineType = "virt";
             cpu = "Default";
             networkCard = "Default";
+            vga = "virtio-gpu-pci";
+            firmware = "AAVMF";
         } else if (LimboApplication.arch == Config.Arch.ppc || LimboApplication.arch == Config.Arch.ppc64) {
             arch = "PPC";
             machineType = "g3beige";

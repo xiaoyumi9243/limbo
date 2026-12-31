@@ -651,6 +651,7 @@ public class MachineController {
 
     private synchronized void setMachine(Machine machine, boolean observeDb) {
         if (machine != null) {
+            machine.normalizeFirmwareForArch();
             LimboApplication.arch = Config.Arch.fromMachineArch(machine.getArch());
             if (!LimboApplication.isQemuProcess()) {
                 try {
@@ -780,6 +781,7 @@ public class MachineController {
         }
         Machine machine = new Machine(machineName, true);
         machine.setArch(Config.Arch.toMachineArch(chosen));
+        machine.normalizeFirmwareForArch();
         if (chosen == Config.Arch.x86_64) {
             // New x86_64 machines start on the q35 chipset. q35 has no IDE controller, so
             // the disks have to hang off the AHCI adapter and the CD-ROM off the

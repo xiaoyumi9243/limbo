@@ -435,6 +435,7 @@
     <string name="firmware_default">Default (built-in BIOS)</string>
     <string name="firmware_ovmf_x64">OVMF (x64 UEFI)</string>
     <string name="firmware_ovmf_ia32">OVMF (x86 UEFI)</string>
+    <string name="firmware_aavmf">UEFI (AAVMF, ARM64)</string>
     <string name="ui_boot_from_device">Boot from Device: </string>
     <string name="ui_kernel">Kernel: </string>
     <string name="ui_initrd">Initrd: </string>
