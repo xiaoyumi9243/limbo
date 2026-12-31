@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -633,8 +634,16 @@ private fun DropField(value: String, options: List<String>, onSelect: (String) -
         Row(
             Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                .clickable { expanded = true }
+                .border(
+                    1.dp,
+                    if (expanded) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                    RoundedCornerShape(4.dp)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { expanded = true }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -780,22 +789,21 @@ private fun MemoryRow(label: String, value: String, presets: List<String>,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                textAlign = TextAlign.End
+                textAlign = TextAlign.Start
             ),
             modifier = Modifier.fillMaxWidth()
         )
         // The preset arrow is its own touch target above the text field, so tapping
         // the arrow always opens the menu while the rest of the field edits text.
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .size(48.dp)
-                .clickable { expanded = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(painterResource(R.drawable.ic_arrow_drop_down), null,
-                Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            IconButton(
+                onClick = { expanded = true },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(painterResource(R.drawable.ic_arrow_drop_down), null,
+                    Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 presets.forEach { preset ->
                     DropdownMenuItem(text = { Text(preset) }, onClick = {
@@ -812,45 +820,26 @@ private fun MemoryRow(label: String, value: String, presets: List<String>,
 /** Acceleration chooser, opened straight from its card. */
 @Composable
 private fun AccelPickerDialog(selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.accel_type)) },
-        text = {
-            Column {
-                OptionRow("TCG", selected == "TCG") { onPick("TCG") }
-                OptionRow("MTTCG", selected == "MTTCG") { onPick("MTTCG") }
-                OptionRow("KVM", selected == "KVM") { onPick("KVM") }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        }
+    val options = listOf("TCG", "MTTCG", "KVM")
+    ChoiceDialog(
+        title = stringResource(R.string.accel_type),
+        items = options,
+        selectedIndex = options.indexOf(selected),
+        onSelect = { onPick(options[it]) },
+        onDismiss = onDismiss
     )
 }
 
-/** Plain list dialog used by the board rows; the current value is ticked. */
+/** Board option picker, using the same styled ChoiceDialog as the storage dialogs. */
 @Composable
 private fun OptionPickerDialog(title: String, options: List<String>, selected: String,
                                onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                options.forEach { option ->
-                    OptionRow(option, option == selected) { onPick(option) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        }
+    ChoiceDialog(
+        title = title,
+        items = options,
+        selectedIndex = options.indexOf(selected),
+        onSelect = { onPick(options[it]) },
+        onDismiss = onDismiss
     )
 }
 
@@ -858,27 +847,6 @@ private fun OptionPickerDialog(title: String, options: List<String>, selected: S
 private fun setAccel(activity: LimboActivity, mode: String) {
     activity.composeFieldChange(MachineProperty.ENABLE_MTTCG, mode == "MTTCG")
     activity.composeFieldChange(MachineProperty.ENABLE_KVM, mode == "KVM")
-}
-
-@Composable
-private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (selected) {
-            Icon(
-                painterResource(R.drawable.ic_check),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
 }
 
 @Composable
