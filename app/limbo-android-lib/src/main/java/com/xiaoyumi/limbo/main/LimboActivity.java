@@ -206,10 +206,10 @@ public class LimboActivity extends AppCompatActivity
     private Spinner mDiskController;
     private Spinner mCDController;
     private boolean populatingControllers = false;
-    private static final String[] DISK_CONTROLLER_VALUES = {"ide", "scsi", "ahci", "virtio-scsi", "virtio-blk"};
-    private static final String[] DISK_CONTROLLER_LABELS = {"IDE", "SCSI", "AHCI", "virtio-scsi", "virtio-blk"};
-    private static final String[] CD_CONTROLLER_VALUES = {"ide", "scsi"};
-    private static final String[] CD_CONTROLLER_LABELS = {"IDE", "SCSI"};
+    private static final String[] DISK_CONTROLLER_VALUES = {"ide", "scsi", "ahci", "virtio-blk", "virtio-scsi", "nvme"};
+    private static final String[] DISK_CONTROLLER_LABELS = {"IDE", "SCSI", "AHCI", "virtio-blk", "virtio-scsi", "NVMe"};
+    private static final String[] CD_CONTROLLER_VALUES = {"ide", "scsi", "virtio"};
+    private static final String[] CD_CONTROLLER_LABELS = {"IDE", "SCSI", "VirtIO"};
     private ImageView mHDBOptions;
     private Spinner mHDB;
     private ImageView mHDCOptions;
@@ -938,7 +938,9 @@ public class LimboActivity extends AppCompatActivity
     private void promptDriveInterface(final MachineProperty machineDriveName) {
         if (getMachine() == null)
             return;
-        final java.util.List<String> items = java.util.Arrays.asList("ide", "scsi", "virtio");
+        final java.util.List<String> items = machineDriveName == MachineProperty.CDROM
+                ? java.util.Arrays.asList("ide", "scsi", "virtio")
+                : java.util.Arrays.asList("ide", "scsi", "ahci", "virtio-blk", "virtio-scsi", "nvme");
         final int current = getMachineInterface(machineDriveName,
                 items.toArray(new String[0]));
         final int[] holderIdRef = new int[1];

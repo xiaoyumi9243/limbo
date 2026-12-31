@@ -314,7 +314,7 @@ internal fun EditorScreen(activity: LimboActivity) {
                         when (openSection) {
                             EditorSection.Ui -> UiDetails(activity, state, opt)
                             EditorSection.Board -> BoardDetails(activity, state, opt)
-                            EditorSection.Storage -> StorageDetails(activity, state, opt)
+                            EditorSection.Storage -> StorageDetails(activity, state)
                             EditorSection.Boot -> BootDetails(activity, state, opt)
                             EditorSection.Graphics -> GraphicsDetails(activity, state, opt)
                             EditorSection.Audio -> AudioDetails(activity, state, opt)
@@ -1047,11 +1047,7 @@ private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOpt
 }
 
 @Composable
-private fun StorageDetails(activity: LimboActivity, s: EditorState, opt: EditorOptions) {
-    DropRow(R.drawable.ic_harddisk, stringResource(R.string.disk_controller),
-        opt.diskControllerLabel(s.diskController), opt.diskControllerLabels, onSelect = { label ->
-        activity.composeSetDiskController(opt.diskControllerValue(label))
-    })
+private fun StorageDetails(activity: LimboActivity, s: EditorState) {
     DriveRow(activity, R.drawable.ic_harddisk, stringResource(R.string.ui_hard_disk_a), s.hda,
         Machine.FileType.HDA, false, false, null) {
         activity.composePromptDriveInterface(MachineProperty.HDA)
@@ -1074,11 +1070,6 @@ private fun StorageDetails(activity: LimboActivity, s: EditorState, opt: EditorO
     }
     Text(stringResource(R.string.ui_removable), fontSize = 15.sp,
         modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-    DropRow(R.drawable.ic_cdrom, stringResource(R.string.cd_controller),
-        opt.cdControllerLabel(s.cdController), opt.cdControllerLabels, onSelect = { label ->
-        activity.composeFieldChange(MachineProperty.MEDIA_INTERFACE,
-            arrayOf<Any?>(MachineProperty.CDROM, opt.cdControllerValue(label)))
-    })
     DriveRow(activity, R.drawable.ic_cdrom, stringResource(R.string.ui_cdrom), s.cd,
         Machine.FileType.CDROM, true, s.cdEnabled,
         { on -> activity.composeFieldChange(MachineProperty.DRIVE_ENABLED,

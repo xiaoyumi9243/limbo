@@ -716,6 +716,10 @@ private String getQemuLibrary() {
         return "virtio".equals(iface) || "virtio-blk".equals(iface);
     }
 
+    private boolean isNvmeInterface(String iface) {
+        return "nvme".equals(iface);
+    }
+
     private String[] diskInterfaces() {
         return new String[]{getMachine().getHdaInterface(), getMachine().getHdbInterface(),
                 getMachine().getHdcInterface(), getMachine().getHddInterface()};
@@ -738,8 +742,12 @@ private String getQemuLibrary() {
             else if (isVirtioScsiInterface(iface))
                 virtioScsi = true;
         }
-        if ("scsi".equals(getMachine().getCDInterface()) && !scsi && !virtioScsi)
+        String cdIface = getMachine().getCDInterface();
+        if ("scsi".equals(cdIface) && !scsi && !virtioScsi)
             scsi = true;
+        // "virtio" for the CD drive is exposed as a SCSI CD-ROM on a virtio-scsi HBA.
+        if ("virtio".equals(cdIface))
+            virtioScsi = true;
         if (ahci) {
             paramsList.add("-device");
             paramsList.add("ich9-ahci,id=ahci");
@@ -766,7 +774,8 @@ private String getQemuLibrary() {
         for (int i = 0; i < 4; i++) {
             if (paths[i] != null && !paths[i].trim().equals("")
                     && !isScsiInterface(ifaces[i]) && !isVirtioScsiInterface(ifaces[i])
-                    && !isAhciInterface(ifaces[i]) && !isVirtioInterface(ifaces[i])) {
+                    && !isAhciInterface(ifaces[i]) && !isVirtioInterface(ifaces[i])
+                    && !isNvmeInterface(ifaces[i])) {
                 used.add(i);
             }
         }
@@ -816,6 +825,12 @@ private String getQemuLibrary() {
                     paramsList.add("if=none,id=" + id + ",media=disk,file=" + imagePath + cacheOpt);
                     paramsList.add("-device");
                     paramsList.add("ide-hd,drive=" + id + ",bus=ahci." + index);
+                } else if (isNvmeInterface(hdInterface)) {
+                    String id = "hd" + index;
+                    paramsList.add("-drive");
+                    paramsList.add("if=none,id=" + id + ",media=disk,file=" + imagePath + cacheOpt);
+                    paramsList.add("-device");
+                    paramsList.add("nvme,drive=" + id + ",serial=limbo" + index);
                 } else {
                     paramsList.add("-drive");
                     String param;
@@ -865,25 +880,30 @@ private String getQemuLibrary() {
             } else {
                 String cdInterface = getMachine().getCDInterface();
                 String fileOpt = (cdImagePath != null && !cdImagePath.equals("")) ? ",file=" + cdImagePath : "";
-                if ("scsi".equals(cdInterface)) {
+                if ("scsi".equals(cdInterface) || "virtio".equals(cdInterface)) {
                     String bus;
-                    boolean hasScsi = false;
-                    boolean hasVirtioScsi = false;
-                    for (String iface : diskInterfaces()) {
-                        if (isScsiInterface(iface))
-                            hasScsi = true;
-                        if (isVirtioScsiInterface(iface))
-                            hasVirtioScsi = true;
-                    }
-                    if (hasScsi) {
-                        bus = "scsibus";
-                    } else if (hasVirtioScsi) {
+                    if ("virtio".equals(cdInterface)) {
+                        // addDiskControllers() emits the virtio-scsi HBA for this case.
                         bus = "vscsibus";
                     } else {
-                        // no SCSI HBA was emitted by the disks, attach the CD to its own
-                        bus = "cdscsibus";
-                        paramsList.add("-device");
-                        paramsList.add("lsi53c895a,id=" + bus);
+                        boolean hasScsi = false;
+                        boolean hasVirtioScsi = false;
+                        for (String iface : diskInterfaces()) {
+                            if (isScsiInterface(iface))
+                                hasScsi = true;
+                            if (isVirtioScsiInterface(iface))
+                                hasVirtioScsi = true;
+                        }
+                        if (hasScsi) {
+                            bus = "scsibus";
+                        } else if (hasVirtioScsi) {
+                            bus = "vscsibus";
+                        } else {
+                            // no SCSI HBA was emitted by the disks, attach the CD to its own
+                            bus = "cdscsibus";
+                            paramsList.add("-device");
+                            paramsList.add("lsi53c895a,id=" + bus);
+                        }
                     }
                     paramsList.add("-drive");
                     paramsList.add("if=none,id=cd0,media=cdrom" + fileOpt);
