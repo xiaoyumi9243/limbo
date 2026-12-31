@@ -52,10 +52,13 @@ public class ArchDefinitions {
                 networkCards.addAll(commonNetworkCards);
                 break;
             case arm:
-            case arm64:
                 networkCards.add("Default");
                 networkCards.addAll(commonNetworkCards);
                 networkCards.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_nic_cards)));
+                break;
+            case arm64:
+                networkCards.add("Default");
+                networkCards.addAll(commonNetworkCards);
                 break;
             case ppc:
             case ppc64:
@@ -141,9 +144,12 @@ public class ArchDefinitions {
                 arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.x86_cpu)));
                 break;
             case arm:
-            case arm64:
                 arrList.add("Default");
                 arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_cpu)));
+                break;
+            case arm64:
+                arrList.add("Default");
+                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.aarch64_cpu)));
                 break;
             case ppc:
             case ppc64:
@@ -172,8 +178,10 @@ public class ArchDefinitions {
                 arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.x86_machine_types)));
                 break;
             case arm:
-            case arm64:
                 arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_machine_types)));
+                break;
+            case arm64:
+                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.aarch64_machine_types)));
                 break;
             case ppc:
             case ppc64:

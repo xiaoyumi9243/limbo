@@ -126,7 +126,33 @@ public class Config {
     public static boolean syncFilesOnClose = true;
 
     public enum Arch {
-        x86, x86_64, arm, arm64, ppc, ppc64, sparc, sparc64
+        x86, x86_64, arm, arm64, ppc, ppc64, sparc, sparc64;
+
+        /** Only 64-bit x86_64 and AArch64 guests are supported by this build.
+         *  Legacy saved values ("x86", "ARM", null) are mapped onto them. */
+        public static Arch fromMachineArch(String value) {
+            if (value == null)
+                return x86_64;
+            String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+            if (v.equals("aarch64") || v.equals("arm64") || v.equals("arm")
+                    || v.equals("armv8") || v.equals("aarch64_be"))
+                return arm64;
+            if (v.equals("x86_64") || v.equals("x86-64") || v.equals("amd64")
+                    || v.equals("x64") || v.equals("x86") || v.isEmpty())
+                return x86_64;
+            try {
+                Arch parsed = Arch.valueOf(v);
+                if (parsed == x86 || parsed == arm)
+                    return parsed == x86 ? x86_64 : arm64;
+                return parsed;
+            } catch (Exception ignored) {
+                return x86_64;
+            }
+        }
+
+        public static String toMachineArch(Arch arch) {
+            return arch == arm64 ? "aarch64" : "x86_64";
+        }
     }
 
     //Enable if you build with KVM support, needes android-21 platform

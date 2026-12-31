@@ -703,14 +703,21 @@ public class Machine extends Observable {
 
     void setDefaults() {
         if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64) {
-            arch = "x86";
+            arch = "x86_64";
             cpu = "n270";
             machineType = "pc";
             networkCard = "Default";
             disableTSC = 1;
-        } else if (LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64) {
-            arch = "ARM";
-            machineType = "versatilepb";
+        } else if (LimboApplication.arch == Config.Arch.arm64) {
+            arch = "aarch64";
+            machineType = "virt";
+            cpu = "Default";
+            networkCard = "Default";
+            disableTSC = 0;
+            vga = "virtio-gpu-pci";
+        } else if (LimboApplication.arch == Config.Arch.arm) {
+            arch = "aarch64";
+            machineType = "virt";
             cpu = "Default";
             networkCard = "Default";
         } else if (LimboApplication.arch == Config.Arch.ppc || LimboApplication.arch == Config.Arch.ppc64) {

@@ -601,6 +601,96 @@ fun MachineNameDialog(
 }
 
 /**
+ * Dedicated architecture picker shown after the machine name is confirmed.
+ * Two large cards let the user choose between x86_64 and AArch64.
+ */
+@Composable
+fun ArchPickerDialog(
+    title: String,
+    x86Title: String,
+    x86Desc: String,
+    armTitle: String,
+    armDesc: String,
+    cancelText: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+    LimboTheme {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+        ) {
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(24.dp)
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(18.dp))
+                ArchChoiceCard("x86_64", x86Title, x86Desc) { onPick("x86_64") }
+                Spacer(Modifier.height(12.dp))
+                ArchChoiceCard("aarch64", armTitle, armDesc) { onPick("aarch64") }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text(cancelText) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchChoiceCard(
+    value: String,
+    title: String,
+    description: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
  * Plain Material snackbar at the bottom of the screen, replacing Android
  * toasts. The overlay is transparent and does not block the UI.
  */
@@ -1016,6 +1106,35 @@ object ComposeDialogHost {
             MachineNameDialog(title, createText, cancelText, emptyText, duplicateText,
                 nameExists = nameExists,
                 onCreate = { name -> close(); onCreate(name) },
+                onDismiss = { close(); onCancel() })
+        }
+    }
+
+    /** Architecture chooser shown after entering a new machine name. */
+    fun showArchPicker(
+        activity: AppCompatActivity,
+        title: String,
+        x86Title: String,
+        x86Desc: String,
+        armTitle: String,
+        armDesc: String,
+        cancelText: String,
+        onPick: (String) -> Unit,
+        onCancel: () -> Unit
+    ) {
+        val holder = FrameLayout(activity).apply { id = View.generateViewId(); isClickable = true }
+        val composeView = ComposeView(activity)
+        composeView.setViewTreeLifecycleOwner(activity)
+        composeView.setViewTreeSavedStateRegistryOwner(activity)
+        holder.addView(composeView)
+        activity.window.addContentView(holder, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fun close() {
+            removeHolder(holder)
+        }
+        composeView.setContent {
+            ArchPickerDialog(title, x86Title, x86Desc, armTitle, armDesc, cancelText,
+                onPick = { arch -> close(); onPick(arch) },
                 onDismiss = { close(); onCancel() })
         }
     }

@@ -10,10 +10,9 @@ import com.xiaoyumi.limbo.main.LimboApplication;
 public class LimboEmuActivity extends LimboActivity {
 
     public void onCreate(Bundle bundle) {
-        LimboApplication.arch = Config.Arch.x86_64;
+        if (LimboApplication.arch == null)
+            LimboApplication.arch = Config.Arch.x86_64;
         Config.clientClass = this.getClass();
-        // Hand the arch configuration over to the ":qemu" process.
-        LimboApplication.persistRuntimeConfig(this);
         Config.enableKVM = true;
         //XXX; only for 64bit hosts, also make sure you have qemu 3.1.0 x86_64-softmmu and above compiled
         if(LimboApplication.isHost64Bit() && Config.enableMTTCG)
@@ -27,11 +26,7 @@ public class LimboEmuActivity extends LimboActivity {
     }
 
     protected void loadQEMULib() {
-        try {
-            System.loadLibrary("qemu-system-i386");
-        } catch (Error ex) {
-            System.loadLibrary("qemu-system-x86_64");
-        }
-
+        // The guest emulator library is loaded only in the :qemu process, selected
+        // from the machine's architecture (x86_64 or AArch64).
     }
 }

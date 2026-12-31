@@ -2,7 +2,7 @@
 set -e
 source "$(dirname "$0")/env.sh"
 
-TGT="${1:?usage: link-qemu.sh x86_64|i386}"
+TGT="${1:?usage: link-qemu.sh x86_64|aarch64}"
 B="$LIMBO_ROOT/qemu/qemu-9.2.4/build"
 OUTL="$OUT/qemu-link/$TGT"
 TOOL="$QEMU_TOOL"

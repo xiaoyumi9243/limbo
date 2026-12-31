@@ -1,6 +1,6 @@
 # Limbo x86（Android）完整源码
 
-Android 平台的 Limbo x86 虚拟机源码包：在 Limbo 应用框架上集成 QEMU 9.2.4 与 SDL2 2.0.8，提供 x86 / x86_64 虚拟机的创建、运行、控制台、快照和设置界面。
+Android 平台的 Limbo x86 虚拟机源码包：在 Limbo 应用框架上集成 QEMU 9.2.4 与 SDL2 2.0.8，提供 x86_64 与 AArch64 虚拟机的创建、运行、控制台、快照和设置界面（AArch64 使用 QEMU virt 机型与 EDK2 AAVMF UEFI 固件，并启用 KVM 直通加速支持）。
 
 - 本项目源码仓库：<https://github.com/xiaoyumi9243/limbo>
 - Limbo 原项目：<https://github.com/limboemu/limbo>
@@ -14,7 +14,7 @@ Android 平台的 Limbo x86 虚拟机源码包：在 Limbo 应用框架上集成
 .
 ├── app/                         Android 应用（Gradle 工程）
 │   ├── limbo-android-lib/       主要 UI、数据库、控制台、虚拟机编辑与 JNI 源码
-│   ├── limbo-android-x86/       x86/x86_64 应用模块与 arm64-v8a 原生库
+│   ├── limbo-android-x86/       x86_64/AArch64 应用模块与 arm64-v8a 原生库
 │   ├── limbo-android-arm/       其他架构的历史模块源码
 │   ├── limbo-android-ppc/
 │   ├── limbo-android-sparc/
@@ -110,7 +110,7 @@ Gradle 默认内存设置为 `-Xmx2560m`（见 `app/gradle.properties`）。若�
 1. `scripts/extract-qemu.sh`：自动拼接并解压 `qemu/qemu-9.2.4.tar.xz.part-*`（也支持未分卷的 `qemu-9.2.4.tar.xz`），应用 `qemu-9.2.4-limbo.patch`，补入 `subprojects/dtc`。
 2. `scripts/build-sdl.sh`：使用 NDK 编译 SDL2，更新 `app/limbo-android-x86/src/main/jniLibs/arm64-v8a/libSDL2.so`。
 3. `scripts/build-native.sh`：编译 `compat-musl`、`compat-limbo`、`compat-SDL2-ext`、`compat-SDL2-addons`、`limbo`。
-4. `scripts/build-qemu.sh`：配置并编译 QEMU 的 `x86_64-softmmu` 与 `i386-softmmu`，重建 `libqemu-system-x86_64.so`、`libqemu-system-i386.so` 和 `libqemu-img.so`。
+4. `scripts/build-qemu.sh`：配置并编译 QEMU 的 `x86_64-softmmu` 与 `aarch64-softmmu`（启用 KVM），重建 `libqemu-system-x86_64.so`、`libqemu-system-aarch64.so` 和 `libqemu-img.so`。
 5. `scripts/build-app.sh`：执行 Gradle `:limbo-android-x86:assembleRelease`，校验并复制 APK 到 `dist/`。
 
 也可以按需单独执行某一步：

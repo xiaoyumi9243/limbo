@@ -40,11 +40,12 @@ public final class NativeLibs {
         loaded = lastError == null;
     }
 
-    /** Loads the arch specific emulator image with the same fallback the x86 build uses. */
+    /** Loads the emulator matching the selected guest architecture (x86_64 or AArch64). */
     public static synchronized void loadQemuSystem() {
-        if (tryLoad("qemu-system-i386"))
-            return;
-        tryLoad("qemu-system-x86_64");
+        if (LimboApplication.arch == Config.Arch.arm64)
+            tryLoad("qemu-system-aarch64");
+        else
+            tryLoad("qemu-system-x86_64");
     }
 
     private static boolean tryLoad(String name) {

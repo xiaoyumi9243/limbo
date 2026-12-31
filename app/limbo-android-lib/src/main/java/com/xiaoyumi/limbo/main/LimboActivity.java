@@ -143,6 +143,7 @@ public class LimboActivity extends AppCompatActivity
     private String pendingStartMachine = null;
     private boolean creatingMachine = false;
     private boolean machineNameSubmitted = false;
+    private String pendingNewArch = "x86_64";
     protected String savedRunningMachine = null;
     private static final int REQ_PICK_REMOVABLE = 9001;
     private String pendingRemovableDevice = null;
@@ -1411,6 +1412,10 @@ public class LimboActivity extends AppCompatActivity
     }
 
     private void createMachine(String machineName) {
+        createMachine(machineName, "x86_64");
+    }
+
+    private void createMachine(String machineName, String arch) {
         // Last line of defence: never dispatch a create for a name that is
         // already stored, whatever path got here.
         if (machineNameTaken(machineName)) {
@@ -1418,7 +1423,7 @@ public class LimboActivity extends AppCompatActivity
                     this, getString(R.string.VMNameExistsChooseAnother));
             return;
         }
-        notifyAction(MachineAction.CREATE_VM, machineName);
+        notifyAction(MachineAction.CREATE_VM, new String[]{machineName, arch});
     }
 
     private void machineCreated() {
@@ -2442,14 +2447,38 @@ public class LimboActivity extends AppCompatActivity
                     }
                 },
                 new kotlin.jvm.functions.Function1<String, kotlin.Unit>() {
-                    @Override public kotlin.Unit invoke(String newName) {
-                        machineNameSubmitted = true;
-                        if (editorActivity) {
-                            createMachine(newName);
-                        } else {
-                            creatingMachine = false;
-                            launchEditorForNewMachine(newName);
-                        }
+                    @Override public kotlin.Unit invoke(final String newName) {
+                        // After the name prompt, show a dedicated architecture screen
+                        // before creating the machine.
+                        com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.showArchPicker(
+                            LimboActivity.this,
+                            getString(R.string.choose_arch),
+                            getString(R.string.arch_x86_64_title),
+                            getString(R.string.arch_x86_64_desc),
+                            getString(R.string.arch_aarch64_title),
+                            getString(R.string.arch_aarch64_desc),
+                            getString(R.string.Cancel),
+                            new kotlin.jvm.functions.Function1<String, kotlin.Unit>() {
+                                @Override public kotlin.Unit invoke(String arch) {
+                                    machineNameSubmitted = true;
+                                    if (editorActivity) {
+                                        createMachine(newName, arch);
+                                    } else {
+                                        creatingMachine = false;
+                                        launchEditorForNewMachine(newName, arch);
+                                    }
+                                    return kotlin.Unit.INSTANCE;
+                                }
+                            },
+                            new kotlin.jvm.functions.Function0<kotlin.Unit>() {
+                                @Override public kotlin.Unit invoke() {
+                                    if (creatingMachine && !editorActivity) {
+                                        creatingMachine = false;
+                                        showHome();
+                                    }
+                                    return kotlin.Unit.INSTANCE;
+                                }
+                            });
                         return kotlin.Unit.INSTANCE;
                     }
                 },
@@ -3983,7 +4012,7 @@ public class LimboActivity extends AppCompatActivity
         // Switch the window to editor mode before the asynchronous insert
         // finishes, so the system back key already belongs to this page.
         showEditor();
-        createMachine(name);
+        createMachine(name, pendingNewArch);
     }
 
     private void showEditor() {
@@ -4987,6 +5016,10 @@ public class LimboActivity extends AppCompatActivity
     }
 
     private void launchEditorForNewMachine(String name) {
+        launchEditorForNewMachine(name, "x86_64");
+    }
+
+    private void launchEditorForNewMachine(String name, String arch) {
         // Checked before the editor opens: a rejected name must not leave an
         // editor on screen with no machine behind it.
         if (machineNameTaken(name)) {
@@ -4994,6 +5027,7 @@ public class LimboActivity extends AppCompatActivity
                     this, getString(R.string.VMNameExistsChooseAnother));
             return;
         }
+        pendingNewArch = arch;
         beginEditorForNewMachine(name);
     }
 

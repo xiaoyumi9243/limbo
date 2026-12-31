@@ -1,0 +1,9 @@
+max
+host
+cortex-a35
+cortex-a53
+cortex-a55
+cortex-a57
+cortex-a72
+cortex-a76
+neoverse-n1

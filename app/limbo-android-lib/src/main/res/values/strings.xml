@@ -313,6 +313,12 @@
     <string name="CopyTo">Copy To</string>
     <string name="new_label">New</string>
     <string name="none_label">None</string>
+
+    <string name="choose_arch">Select architecture</string>
+    <string name="arch_x86_64_title">x86_64</string>
+    <string name="arch_x86_64_desc">64-bit x86 architecture, compatible with both 32-bit and 64-bit x86 guests</string>
+    <string name="arch_aarch64_title">AArch64</string>
+    <string name="arch_aarch64_desc">ARM64 (AArch64) architecture, virt machine with KVM passthrough acceleration support</string>
     <string name="Copy">Copy</string>
     <string name="SaveAs">Save as</string>
     <string name="log_caption">Limbo log</string>

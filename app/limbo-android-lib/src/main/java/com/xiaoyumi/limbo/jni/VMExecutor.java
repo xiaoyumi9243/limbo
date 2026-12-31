@@ -155,11 +155,9 @@ private String getQemuLibrary() {
         }
         switch (LimboApplication.arch) {
             case x86:
-                return "libqemu-system-i386.so";
             case x86_64:
                 return "libqemu-system-x86_64.so";
             case arm:
-                return "libqemu-system-arm.so";
             case arm64:
                 return "libqemu-system-aarch64.so";
             case ppc:
@@ -188,7 +186,9 @@ private String getQemuLibrary() {
     public String buildLaunchCommand() {
         try {
             String[] params = prepareParams(LimboApplication.getInstance());
-            StringBuilder command = new StringBuilder("qemu-system-i386");
+            StringBuilder command = new StringBuilder(
+                    LimboApplication.arch == Config.Arch.arm64
+                            ? "qemu-system-aarch64" : "qemu-system-x86_64");
             for (int i = 1; i < params.length; i++) {
                 String param = params[i];
                 if ("-incoming".equals(param)) {
@@ -397,6 +397,11 @@ private String getQemuLibrary() {
         if (getMachine().getCpu() != null && getMachine().getCpu().contains(" "))
             cpu = "'" + getMachine().getCpu() + "'"; // XXX: needed for sparc cpu names
 
+        // AArch64 KVM guests must use the host CPU model unless the user chose one.
+        if (LimboApplication.arch == Config.Arch.arm64 && getMachine().getEnableKVM() != 0
+                && (cpu == null || cpu.equals("Default"))) {
+            cpu = "host";
+        }
         //XXX: we disable tsc feature for x86 since some guests are kernel panicking
         // if the cpu has not specified by user we use the internal qemu32/64
         if (getMachine().getDisableTSC() == 1 && (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64)) {
@@ -452,6 +457,9 @@ private String getQemuLibrary() {
             machineType = "pc";
         } else if ((LimboApplication.arch == Config.Arch.ppc || LimboApplication.arch == Config.Arch.ppc64)
                 && machineType.equals("Default")) {
+            machineType = null;
+        } else if (LimboApplication.arch == Config.Arch.arm64
+                && (machineType == null || machineType.equals("Default"))) {
             machineType = null;
         } else if ((LimboApplication.arch == Config.Arch.sparc || LimboApplication.arch == Config.Arch.sparc64)
                 && machineType.equals("Default")) {
@@ -542,6 +550,27 @@ private String getQemuLibrary() {
      * are copied out of the APK assets into the app private directory once.
      */
     private void addFirmwareOptions(Context context, ArrayList<String> paramsList) {
+        if (LimboApplication.arch == Config.Arch.arm64) {
+            // Direct kernel boot (Linux) does not need the UEFI firmware.
+            String kernel = getKernel();
+            if (kernel != null && !kernel.isEmpty())
+                return;
+            // The QEMU virt machine uses EDK2 AAVMF UEFI firmware for AArch64 guests.
+            File dir = new File(context.getFilesDir(), "firmware");
+            if (!dir.exists() && !dir.mkdirs()) {
+                Log.e(TAG, "Could not create firmware directory: " + dir);
+                return;
+            }
+            File efi = new File(dir, "QEMU_EFI.fd");
+            try {
+                copyAsset(context, "firmware/QEMU_EFI.fd", efi);
+                paramsList.add("-bios");
+                paramsList.add(efi.getAbsolutePath());
+            } catch (Exception e) {
+                Log.e(TAG, "Could not install AArch64 firmware: " + e);
+            }
+            return;
+        }
         String firmware = getMachine().getFirmware();
         if (firmware == null || firmware.equals("Default"))
             return;

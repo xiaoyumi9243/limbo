@@ -340,7 +340,22 @@ public class MachineController {
     }
 
     void startvm() {
+        syncRuntimeArch();
         machineExecutor.startService();
+    }
+
+    /** Copies the loaded machine's guest arch into the process runtime config before
+     *  the :qemu process starts, so it loads libqemu-system-aarch64 or -x86_64. */
+    private void syncRuntimeArch() {
+        if (machine == null)
+            return;
+        LimboApplication.arch = Config.Arch.fromMachineArch(machine.getArch());
+        if (!LimboApplication.isQemuProcess()) {
+            try {
+                LimboApplication.persistRuntimeConfig(LimboApplication.getInstance());
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     void restartvm() {
@@ -603,6 +618,7 @@ public class MachineController {
         //TODO: figure out when the vm starts successfully and notify
         // to unset the paused flag. For now we just wait a reasonable amount
         // of time
+        syncRuntimeArch();
         setPaused(0, 5000);
         return machineExecutor.start();
     }
@@ -634,6 +650,15 @@ public class MachineController {
     }
 
     private synchronized void setMachine(Machine machine, boolean observeDb) {
+        if (machine != null) {
+            LimboApplication.arch = Config.Arch.fromMachineArch(machine.getArch());
+            if (!LimboApplication.isQemuProcess()) {
+                try {
+                    LimboApplication.persistRuntimeConfig(LimboApplication.getInstance());
+                } catch (Throwable ignored) {
+                }
+            }
+        }
         if (this.machine != machine) {
             // A draft owns exactly one machine object. Loading a different machine
             // (a reload, a new VM, an import) invalidates it; keeping the flag alive
@@ -737,21 +762,50 @@ public class MachineController {
     }
 
     boolean createVM(String machineName) {
+        return createVM(machineName, "x86_64");
+    }
+
+    boolean createVM(String machineName, String archName) {
         if (machineDatabase.getMachine(machineName) != null) {
             notifyEventListeners(Event.MachineCreateFailed, (Integer) R.string.VMNameExistsChooseAnother);
             return false;
         }
+        Config.Arch chosen = Config.Arch.fromMachineArch(archName);
+        LimboApplication.arch = chosen;
+        if (!LimboApplication.isQemuProcess()) {
+            try {
+                LimboApplication.persistRuntimeConfig(LimboApplication.getInstance());
+            } catch (Throwable ignored) {
+            }
+        }
         Machine machine = new Machine(machineName, true);
-        // New x86 machines start on the q35 chipset. q35 has no IDE controller, so
-        // the disks have to hang off the AHCI adapter and the CD-ROM off the
-        // emulated LSI SCSI one, otherwise qemu refuses the machine at startup.
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64) {
+        machine.setArch(Config.Arch.toMachineArch(chosen));
+        if (chosen == Config.Arch.x86_64) {
+            // New x86_64 machines start on the q35 chipset. q35 has no IDE controller, so
+            // the disks have to hang off the AHCI adapter and the CD-ROM off the
+            // emulated LSI SCSI one, otherwise qemu refuses the machine at startup.
             machine.setMachineType("q35");
             machine.setHdaInterface("ahci");
             machine.setHdbInterface("ahci");
             machine.setHdcInterface("ahci");
             machine.setHddInterface("ahci");
             machine.setCdInterface("scsi");
+        } else if (chosen == Config.Arch.arm64) {
+            // AArch64 uses the QEMU virt board with virtio devices.
+            machine.setMachineType("virt");
+            machine.setCpu("Default");
+            machine.setHdaInterface("virtio-blk");
+            machine.setHdbInterface("virtio-blk");
+            machine.setHdcInterface("virtio-blk");
+            machine.setHddInterface("virtio-blk");
+            machine.setCdInterface("virtio");
+            machine.setNetworkCard("virtio-net-pci");
+            machine.setVga("virtio-gpu-pci");
+            machine.setEnableMTTCG(1);
+            // Use KVM passthrough automatically when the device exposes /dev/kvm.
+            java.io.File kvm = new java.io.File("/dev/kvm");
+            if (kvm.exists() && kvm.canRead() && kvm.canWrite())
+                machine.setEnableKVM(1);
         }
         notifyEventListeners(Event.MachineCreated, machineName);
         // The row is inserted only when the editor's check button commits the draft;

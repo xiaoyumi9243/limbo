@@ -93,7 +93,7 @@ public class LimboApplication extends Application {
             java.util.List<String> lines = java.nio.file.Files.readAllLines(f.toPath());
             if (lines.size() >= 4) {
                 if (arch == null)
-                    arch = Config.Arch.valueOf(lines.get(0).trim());
+                    arch = Config.Arch.fromMachineArch(lines.get(0).trim());
                 Config.enableKVM = Boolean.parseBoolean(lines.get(1).trim());
                 Config.enableMTTCG = Boolean.parseBoolean(lines.get(2).trim());
                 Config.enableSDLSound = Boolean.parseBoolean(lines.get(3).trim());

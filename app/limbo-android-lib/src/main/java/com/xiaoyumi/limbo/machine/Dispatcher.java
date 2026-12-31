@@ -325,7 +325,10 @@ public class Dispatcher implements ViewListener {
                 deleteVM((Machine) value);
                 break;
             case CREATE_VM:
-                createVM(convertString(action, value));
+                if (value instanceof String[] && ((String[]) value).length >= 2)
+                    createVM(((String[]) value)[0], ((String[]) value)[1]);
+                else
+                    createVM(convertString(action, value), "x86_64");
                 break;
             case STOP_VM:
                 MachineController.getInstance().stopvm();
@@ -407,8 +410,8 @@ public class Dispatcher implements ViewListener {
         return MachineController.getInstance().deleteMachine(machine);
     }
 
-    private boolean createVM(String machineName) {
-        return MachineController.getInstance().createVM(machineName);
+    private boolean createVM(String machineName, String archName) {
+        return MachineController.getInstance().createVM(machineName, archName);
     }
 
 

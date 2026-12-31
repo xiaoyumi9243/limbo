@@ -203,6 +203,12 @@
     <string name="CopyTo">复制到</string>
     <string name="new_label">新建</string>
     <string name="none_label">无</string>
+
+    <string name="choose_arch">选择架构</string>
+    <string name="arch_x86_64_title">x86_64</string>
+    <string name="arch_x86_64_desc">64 位 x86 架构，同时兼容 32 位和 64 位 x86 系统</string>
+    <string name="arch_aarch64_title">AArch64</string>
+    <string name="arch_aarch64_desc">ARM64（AArch64）架构，使用 virt 机型，支持 KVM 直通加速</string>
     <string name="Copy">复制</string>
     <string name="SaveAs">另存为</string>
     <string name="log_caption">Limbo 日志</string>
