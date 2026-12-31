@@ -311,6 +311,7 @@
     <string name="KeyMapper">Key Mapper</string>
     <string name="DeleteKeyMapper">Delete Key Mapper?</string>
     <string name="CopyTo">Copy To</string>
+    <string name="new_label">New</string>
     <string name="none_label">None</string>
     <string name="Copy">Copy</string>
     <string name="SaveAs">Save as</string>

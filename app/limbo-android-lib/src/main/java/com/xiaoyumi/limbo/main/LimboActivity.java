@@ -1758,8 +1758,8 @@ public class LimboActivity extends AppCompatActivity
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.showConfirm(this,
                 getString(R.string.ShutdownVM),
                 getString(R.string.ShutdownVMWarning),
-                getString(android.R.string.ok),
-                getString(android.R.string.cancel),
+                getString(R.string.Ok),
+                getString(R.string.Cancel),
                 new kotlin.jvm.functions.Function0<kotlin.Unit>() {
                     @Override public kotlin.Unit invoke() {
                         showShutdownProgress();

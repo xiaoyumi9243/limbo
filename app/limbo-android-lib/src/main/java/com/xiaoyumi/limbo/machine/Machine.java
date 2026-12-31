@@ -62,7 +62,7 @@ public class Machine extends Observable {
     private boolean enableCDROM;
     private boolean enableFDA;
     private boolean enableFDB;
-    private boolean enableSD = true;
+    private boolean enableSD = false;
     private String cdImagePath;
     private String fdaImagePath;
     private String fdbImagePath;

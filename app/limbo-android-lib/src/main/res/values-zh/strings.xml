@@ -201,6 +201,7 @@
     <string name="ChooseDirToSaveLogFile">选择保存日志文件的目录</string>
     <string name="ClearedKey">已清除按键</string>
     <string name="CopyTo">复制到</string>
+    <string name="new_label">新建</string>
     <string name="none_label">无</string>
     <string name="Copy">复制</string>
     <string name="SaveAs">另存为</string>

@@ -247,7 +247,7 @@ internal fun EditorScreen(activity: LimboActivity) {
             }
             item {
                 CompactSectionCard(R.drawable.ic_audiocard, stringResource(R.string.ui_audio),
-                    stringResource(R.string.AudioCard) + ": " + state.sound)
+                    stringResource(R.string.AudioCard) + ": " + optionLabel(state.sound))
                 { section = EditorSection.Audio }
             }
             item {
@@ -422,7 +422,7 @@ private fun storageSummary(activity: LimboActivity, s: EditorState): String {
     text = joinPart(text, drivePart(s.hdd, "HDD", false))
     if (Config.enableSharedFolder)
         text = joinPart(text, drivePart(s.shared, activity.getString(R.string.SharedFolder), false))
-    return if (text == null || text == "'") "None" else text
+    return if (text == null || text == "'") activity.getString(R.string.none_label) else text
 }
 
 private fun bootSummary(s: EditorState): String {
@@ -459,7 +459,9 @@ private fun uiSummary(activity: LimboActivity, s: EditorState): String {
 }
 
 private fun networkSummary(activity: LimboActivity, s: EditorState): String {
-    var text = activity.getString(R.string.Network) + ": " + s.net
+    val netLabel = if (s.net == "None" || s.net.isEmpty())
+        activity.getString(R.string.none_label) else s.net
+    var text = activity.getString(R.string.Network) + ": " + netLabel
     if (s.net != "None") {
         text += ", " + activity.getString(R.string.NicCard) + ": " + s.nic
         text += ", " + activity.getString(R.string.DNSServer) + ": " + s.dns
@@ -617,6 +619,13 @@ private fun CompactSectionCard(icon: Int, title: String, summary: String, onClic
 }
 
 @Composable
+private fun optionLabel(value: String): String = when (value) {
+    "", "None" -> stringResource(R.string.none_label)
+    "New" -> stringResource(R.string.new_label)
+    else -> value
+}
+
+@Composable
 private fun DropField(value: String, options: List<String>, onSelect: (String) -> Unit,
                        modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
@@ -629,7 +638,7 @@ private fun DropField(value: String, options: List<String>, onSelect: (String) -
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(value.ifEmpty { "None" }, fontSize = 15.sp, maxLines = 1,
+            Text(optionLabel(value), fontSize = 15.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f))
@@ -639,7 +648,7 @@ private fun DropField(value: String, options: List<String>, onSelect: (String) -
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
-                DropdownMenuItem(text = { Text(option) }, onClick = {
+                DropdownMenuItem(text = { Text(optionLabel(option)) }, onClick = {
                     expanded = false
                     onSelect(option)
                 })
@@ -672,28 +681,18 @@ private fun DropRow(icon: Int?, label: String, value: String, options: List<Stri
 /** Strips the trailing colon the legacy labels carry, so rows read like titles. */
 private fun cleanLabel(text: String): String = text.trimEnd(' ', ':', '：')
 
-/**
- * Rounded filled container that groups the board rows. The rows themselves are
- * Material3 ListItems; the rounded block is this custom Surface, not a native
- * list background.
- */
+/** One board setting row on its own white rounded card. */
 @Composable
-private fun GroupCard(content: @Composable () -> Unit) {
+private fun BoardItemCard(content: @Composable () -> Unit) {
+    val dark = limboDark(LocalContext.current)
     androidx.compose.material3.Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
+        shadowElevation = if (dark) 0.dp else 1.dp
     ) {
         Column(Modifier.fillMaxWidth()) { content() }
     }
-}
-
-@Composable
-private fun GroupDivider() {
-    HorizontalDivider(
-        Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    )
 }
 
 /** ListItem with a headline, the current value as supporting text, and a ChevronRight. */
@@ -759,43 +758,41 @@ private fun MemoryRow(label: String, value: String, presets: List<String>,
             if (amount != null && amount > 0) onCommit(text)
         }
     }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-    ) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
         OutlinedTextField(
             value = text,
             onValueChange = { input ->
                 if (input.length <= 6 && input.all { it.isDigit() }) text = input
             },
             label = { Text(label) },
-            trailingIcon = {
-                IconButton(onClick = { expanded = !expanded }) {
-                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                }
-            },
+            trailingIcon = { Spacer(Modifier.width(40.dp)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 textAlign = TextAlign.End
             ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
+            modifier = Modifier.fillMaxWidth()
         )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
+        // The preset arrow is its own touch target above the text field, so tapping
+        // the arrow always opens the menu while the rest of the field edits text.
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .size(48.dp)
+                .clickable { expanded = true },
+            contentAlignment = Alignment.Center
         ) {
-            presets.forEach { preset ->
-                DropdownMenuItem(text = { Text(preset) }, onClick = {
-                    expanded = false
-                    text = preset
-                    onCommit(preset)
-                })
+            Icon(painterResource(R.drawable.ic_arrow_drop_down), null,
+                Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                presets.forEach { preset ->
+                    DropdownMenuItem(text = { Text(preset) }, onClick = {
+                        expanded = false
+                        text = preset
+                        onCommit(preset)
+                    })
+                }
             }
         }
     }
@@ -934,7 +931,7 @@ private fun DriveRow(activity: LimboActivity, icon: Int, label: String, path: St
             Text(label, fontSize = 15.sp)
         }
         DropField(
-            path?.let { File(it).name } ?: "None",
+            path?.takeIf { it.isNotEmpty() && it != "None" }?.let { File(it).name } ?: "None",
             activity.composeDriveOptions(fileType).toList(),
             { choice -> activity.composeDriveChoice(fileType, choice) },
             Modifier.weight(1f)
@@ -963,41 +960,47 @@ private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOpt
     val machineType = s.machineType.ifEmpty { "Default" }
     val cpuModel = s.cpu.ifEmpty { "Default" }
 
-    GroupCard {
+    BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.ui_machine_type)), machineType) {
             picker = BoardPicker.MachineType
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.display)), s.ui) {
             picker = BoardPicker.Display
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         CheckRowCard(stringResource(R.string.ui_disable_hpet), s.hpet) {
             activity.composeFieldChange(MachineProperty.DISABLE_HPET, it)
         }
     }
-    GroupCard {
+    BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_model)), cpuModel) {
             picker = BoardPicker.Cpu
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_cores)), s.cpuNum) {
             picker = BoardPicker.Cores
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_threads)), s.cpuThreads) {
             picker = BoardPicker.Threads
         }
     }
-    GroupCard {
+    BoardItemCard {
         MemoryRow(stringResource(R.string.ui_ram_memory), s.memory, opt.ramValues) {
             activity.composeFieldChange(MachineProperty.MEMORY, it)
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         CheckRowCard(stringResource(R.string.ui_disable_tsc), s.tsc) {
             activity.composeFieldChange(MachineProperty.DISABLE_TSC, it)
         }
-        GroupDivider()
+    }
+    BoardItemCard {
         CheckRowCard(stringResource(R.string.ui_disable_acpi), s.acpi) {
             activity.composeFieldChange(MachineProperty.DISABLE_ACPI, it)
         }

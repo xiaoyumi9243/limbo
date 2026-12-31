@@ -55,8 +55,8 @@ public class LimboActivityCommon {
                     (androidx.appcompat.app.AppCompatActivity) activity,
                     activity.getString(R.string.ShutdownVM),
                     activity.getString(R.string.ShutdownVMWarning),
-                    activity.getString(android.R.string.ok),
-                    activity.getString(android.R.string.cancel),
+                    activity.getString(R.string.Ok),
+                    activity.getString(R.string.Cancel),
                     new kotlin.jvm.functions.Function0<kotlin.Unit>() {
                         @Override public kotlin.Unit invoke() {
                             com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.showBusy(
@@ -112,7 +112,7 @@ public class LimboActivityCommon {
                     activity.getString(R.string.PauseVM),
                     activity.getString(R.string.pauseVMWarning),
                     activity.getString(R.string.Pause),
-                    activity.getString(android.R.string.cancel),
+                    activity.getString(R.string.Cancel),
                     new kotlin.jvm.functions.Function0<kotlin.Unit>() {
                         @Override public kotlin.Unit invoke() {
                             // Saving a modern OS guest state takes minutes: block the
