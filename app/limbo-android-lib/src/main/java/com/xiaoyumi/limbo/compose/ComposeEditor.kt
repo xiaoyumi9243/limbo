@@ -681,18 +681,29 @@ private fun DropRow(icon: Int?, label: String, value: String, options: List<Stri
 /** Strips the trailing colon the legacy labels carry, so rows read like titles. */
 private fun cleanLabel(text: String): String = text.trimEnd(' ', ':', '：')
 
-/** One board setting row on its own white rounded card. */
+/** One board setting row on a white card; the shape can be segmented for grouped rows. */
 @Composable
-private fun BoardItemCard(content: @Composable () -> Unit) {
+private fun BoardItemCard(
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    content: @Composable () -> Unit
+) {
     val dark = limboDark(LocalContext.current)
     androidx.compose.material3.Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
         color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
         shadowElevation = if (dark) 0.dp else 1.dp
     ) {
         Column(Modifier.fillMaxWidth()) { content() }
     }
+}
+
+@Composable
+private fun BoardSectionDivider() {
+    HorizontalDivider(
+        Modifier.padding(vertical = 10.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    )
 }
 
 /** ListItem with a headline, the current value as supporting text, and a ChevronRight. */
@@ -949,10 +960,12 @@ private fun UiDetails(activity: LimboActivity, s: EditorState, opt: EditorOption
     DropRow(R.drawable.ic_mouse, stringResource(R.string.mouse), s.mouse ?: "", opt.mice, onSelect = {
         activity.composeFieldChange(MachineProperty.MOUSE, it)
     })
+    DropRow(R.drawable.ic_ui, cleanLabel(stringResource(R.string.display)), s.ui, opt.uiValues,
+        onSelect = { activity.composeFieldChange(MachineProperty.UI, it) })
 }
 
 /** Rows of the board sheet that open a picker dialog when tapped. */
-private enum class BoardPicker { MachineType, Cpu, Cores, Threads, Display }
+private enum class BoardPicker { MachineType, Cpu, Cores, Threads }
 
 @Composable
 private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOptions) {
@@ -960,47 +973,51 @@ private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOpt
     val machineType = s.machineType.ifEmpty { "Default" }
     val cpuModel = s.cpu.ifEmpty { "Default" }
 
+    // Machine type: standalone card.
     BoardItemCard {
         PickerRow(cleanLabel(stringResource(R.string.ui_machine_type)), machineType) {
             picker = BoardPicker.MachineType
         }
     }
-    BoardItemCard {
-        PickerRow(cleanLabel(stringResource(R.string.display)), s.ui) {
-            picker = BoardPicker.Display
-        }
-    }
-    BoardItemCard {
-        CheckRowCard(stringResource(R.string.ui_disable_hpet), s.hpet) {
-            activity.composeFieldChange(MachineProperty.DISABLE_HPET, it)
-        }
-    }
-    BoardItemCard {
+    BoardSectionDivider()
+    // CPU model / cores / threads: one segmented group, top and bottom rounded only.
+    BoardItemCard(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)) {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_model)), cpuModel) {
             picker = BoardPicker.Cpu
         }
     }
-    BoardItemCard {
+    Spacer(Modifier.height(6.dp))
+    BoardItemCard(RoundedCornerShape(0.dp)) {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_cores)), s.cpuNum) {
             picker = BoardPicker.Cores
         }
     }
-    BoardItemCard {
+    Spacer(Modifier.height(6.dp))
+    BoardItemCard(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)) {
         PickerRow(cleanLabel(stringResource(R.string.ui_cpu_threads)), s.cpuThreads) {
             picker = BoardPicker.Threads
         }
     }
-    BoardItemCard {
-        MemoryRow(stringResource(R.string.ui_ram_memory), s.memory, opt.ramValues) {
-            activity.composeFieldChange(MachineProperty.MEMORY, it)
+    BoardSectionDivider()
+    // Memory: no card background, placed directly.
+    MemoryRow(stringResource(R.string.ui_ram_memory), s.memory, opt.ramValues) {
+        activity.composeFieldChange(MachineProperty.MEMORY, it)
+    }
+    BoardSectionDivider()
+    // HPET / TSC / ACPI: segmented group.
+    BoardItemCard(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)) {
+        CheckRowCard(stringResource(R.string.ui_disable_hpet), s.hpet) {
+            activity.composeFieldChange(MachineProperty.DISABLE_HPET, it)
         }
     }
-    BoardItemCard {
+    Spacer(Modifier.height(6.dp))
+    BoardItemCard(RoundedCornerShape(0.dp)) {
         CheckRowCard(stringResource(R.string.ui_disable_tsc), s.tsc) {
             activity.composeFieldChange(MachineProperty.DISABLE_TSC, it)
         }
     }
-    BoardItemCard {
+    Spacer(Modifier.height(6.dp))
+    BoardItemCard(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)) {
         CheckRowCard(stringResource(R.string.ui_disable_acpi), s.acpi) {
             activity.composeFieldChange(MachineProperty.DISABLE_ACPI, it)
         }
@@ -1019,14 +1036,12 @@ private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOpt
                 val cores = s.cpuNum.toIntOrNull() ?: 1
                 options = (1..cores).filter { cores % it == 0 }.map { it.toString() }
             }
-            BoardPicker.Display -> { title = cleanLabel(stringResource(R.string.display)); options = opt.uiValues }
         }
         val current = when (open) {
             BoardPicker.MachineType -> machineType
             BoardPicker.Cpu -> cpuModel
             BoardPicker.Cores -> s.cpuNum
             BoardPicker.Threads -> s.cpuThreads
-            BoardPicker.Display -> s.ui
         }
         OptionPickerDialog(title, options, current, onPick = { choice ->
             picker = null
@@ -1043,7 +1058,6 @@ private fun BoardDetails(activity: LimboActivity, s: EditorState, opt: EditorOpt
                         activity.composeFieldChange(MachineProperty.CPU_THREADS, "1")
                 }
                 BoardPicker.Threads -> activity.composeFieldChange(MachineProperty.CPU_THREADS, choice)
-                BoardPicker.Display -> activity.composeFieldChange(MachineProperty.UI, choice)
             }
         }, onDismiss = { picker = null })
     }
