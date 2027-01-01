@@ -3,10 +3,11 @@ set -e
 source "$(dirname "$0")/env.sh"
 source "$(dirname "$0")/extract-qemu.sh" >/dev/null
 
-QSRC="$LIMBO_ROOT/qemu/qemu-9.2.4"
+QSRC="$LIMBO_ROOT/qemu/qemu-11.1.3"
 B="$OUT/qemu-img-build"
 WT="$OUT/toolchain"
 PREFIX="$LIMBO_ROOT/prebuilt/qemu-deps"
+COMPAT="$LIMBO_ROOT/prebuilt/compat-libs/arm64-v8a"
 mkdir -p "$B" "$WT"
 
 # Same generated wrappers as build-qemu.sh; kept idempotent so this script
@@ -42,6 +43,7 @@ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 if [ ! -f "$B/build.ninja" ]; then
   ( cd "$B" && "$QSRC/configure" \
       --target-list= --disable-system --enable-tools \
+      --without-default-features \
       --disable-vhost-user --disable-vhost-user-blk-server \
       --disable-docs --disable-werror --disable-pie --disable-strip \
       --disable-debug-info \
@@ -50,6 +52,7 @@ if [ ! -f "$B/build.ninja" ]; then
       --cxx="$WT/aarch64-linux-android-g++" \
       --host-cc="${HOST_CC:-cc}" \
       --extra-cflags="-D__LIMBO__ -fPIC" \
+      --extra-ldflags="-L$COMPAT -Wl,--no-as-needed -lcompat-limbo -lcompat-musl" \
       --prefix="$OUT/qemu-img-install" )
 fi
 

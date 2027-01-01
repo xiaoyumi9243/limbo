@@ -3,16 +3,21 @@ set -e
 source "$(dirname "$0")/env.sh"
 
 QROOT="$LIMBO_ROOT/qemu"
-QSRC="$QROOT/qemu-9.2.4"
+QVER="11.1.3"
+QSRC="$QROOT/qemu-$QVER"
 if [ ! -d "$QSRC" ]; then
-  # The upstream QEMU tarball is stored as split parts to stay under
-  # GitHub's per-file size limit; a single tarball is also accepted.
-  if [ -f "$QROOT/qemu-9.2.4.tar.xz" ]; then
-    tar -xf "$QROOT/qemu-9.2.4.tar.xz" -C "$QROOT"
+  if [ -f "$QROOT/qemu-$QVER.tar.xz" ]; then
+    tar -xf "$QROOT/qemu-$QVER.tar.xz" -C "$QROOT"
   else
-    cat "$QROOT"/qemu-9.2.4.tar.xz.part-* | tar -xJf - -C "$QROOT"
+    PARTS=("$QROOT"/qemu-$QVER.tar.xz.part-*)
+    if [ ! -e "${PARTS[0]}" ]; then
+      echo "QEMU $QVER source archive not found in $QROOT" >&2
+      exit 1
+    fi
+    cat "${PARTS[@]}" > "$QROOT/qemu-$QVER.tar.xz"
+    tar -xf "$QROOT/qemu-$QVER.tar.xz" -C "$QROOT"
   fi
-  ( cd "$QSRC" && patch -p1 < "$QROOT/qemu-9.2.4-limbo.patch" )
+  ( cd "$QSRC" && patch -p1 < "$QROOT/qemu-$QVER-limbo.patch" )
   if [ -d "$QROOT/subprojects/dtc" ]; then
     mkdir -p "$QSRC/subprojects"
     if [ ! -d "$QSRC/subprojects/dtc" ]; then

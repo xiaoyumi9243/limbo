@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: virglrenderer
+Description: virgl GL renderer
+Version: 1.1.0
+Requires.private: epoxy >=  1.5.4
+Libs: -L${libdir} -lvirglrenderer
+Libs.private: -lm -pthread
+Cflags: -I${includedir}/virgl

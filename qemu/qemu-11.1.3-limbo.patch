@@ -1,20 +1,17 @@
 --- a/backends/hostmem-shm.c
 +++ b/backends/hostmem-shm.c
-@@ -11,6 +11,14 @@
+@@ -11,6 +11,11 @@
   */
  
  #include "qemu/osdep.h"
-+
-+/* LIMBO/Android: bionic only declares shm_open()/shm_unlink() from API 26 on,
-+ * this build targets API 21. Only reachable when memory-backend-shm is used. */
 +#ifdef __ANDROID__
 +#include <sys/types.h>
 +int shm_open(const char *name, int oflag, mode_t mode);
 +int shm_unlink(const char *name);
 +#endif
- #include "sysemu/hostmem.h"
+ #include "system/hostmem.h"
  #include "qapi/error.h"
- 
+ #include "migration/cpr.h"
 --- a/chardev/char-pty.c
 +++ b/chardev/char-pty.c
 @@ -23,6 +23,15 @@
@@ -35,7 +32,7 @@
  #include "io/channel-file.h"
 --- a/include/ui/sdl2.h
 +++ b/include/ui/sdl2.h
-@@ -59,6 +59,13 @@
+@@ -60,6 +60,13 @@
  void sdl2_window_resize(struct sdl2_console *scon);
  void sdl2_poll_events(struct sdl2_console *scon);
  
@@ -51,7 +48,7 @@
  void sdl2_release_modifiers(struct sdl2_console *scon);
 --- a/ui/console.c
 +++ b/ui/console.c
-@@ -41,6 +41,20 @@
+@@ -46,6 +46,20 @@
  
  #include "console-priv.h"
  
@@ -74,9 +71,9 @@
  typedef struct QemuGraphicConsole {
 --- a/ui/sdl2.c
 +++ b/ui/sdl2.c
-@@ -34,9 +34,54 @@
- #include "sysemu/sysemu.h"
- #include "qemu/log.h"
+@@ -39,9 +39,54 @@
+ #include <X11/Xlib.h>
+ #endif
  
 +#ifdef __LIMBO__
 +/* LIMBO: runtime refresh intervals exported by ui/console.c */
@@ -129,7 +126,7 @@
  static SDL_Surface *guest_sprite_surface;
  static int gui_grab; /* if true, all keyboard/mouse events are grabbed */
  static bool alt_grab;
-@@ -54,8 +99,14 @@
+@@ -59,8 +104,14 @@
  static Notifier mouse_mode_notifier;
  
  #define SDL2_REFRESH_INTERVAL_BUSY 10
@@ -144,7 +141,7 @@
  
  /* introduced in SDL 2.0.10 */
  #ifndef SDL_HINT_RENDER_BATCHING
-@@ -66,6 +117,20 @@
+@@ -71,6 +122,20 @@
  
  static struct sdl2_console *get_scon_from_window(uint32_t window_id)
  {
@@ -165,7 +162,7 @@
      int i;
      for (i = 0; i < sdl2_num_outputs; i++) {
          if (sdl2_console[i].real_window == SDL_GetWindowFromID(window_id)) {
-@@ -73,6 +138,7 @@
+@@ -78,6 +143,7 @@
          }
      }
      return NULL;
@@ -173,7 +170,7 @@
  }
  
  void sdl2_window_create(struct sdl2_console *scon)
-@@ -153,6 +219,9 @@
+@@ -165,6 +231,9 @@
  
  static void sdl2_redraw(struct sdl2_console *scon)
  {
@@ -183,7 +180,7 @@
      if (scon->opengl) {
  #ifdef CONFIG_OPENGL
          sdl2_gl_redraw(scon);
-@@ -300,6 +369,69 @@
+@@ -312,6 +381,69 @@
      }
  }
  
@@ -253,7 +250,7 @@
  static void sdl_send_mouse_event(struct sdl2_console *scon, int dx, int dy,
                                   int x, int y, int state)
  {
-@@ -318,10 +450,12 @@
+@@ -330,10 +462,12 @@
      }
  
      if (qemu_input_is_absolute(scon->dcl.con)) {
@@ -268,7 +265,69 @@
      } else {
          if (guest_cursor) {
              x -= guest_x;
-@@ -588,6 +722,12 @@
+@@ -499,13 +633,17 @@
+ {
+     int max_x, max_y;
+     struct sdl2_console *scon = get_scon_from_window(ev->motion.windowID);
+-    int scr_w, scr_h, surf_w, surf_h, x, y, dx, dy;
++    int scr_w, scr_h;
+ 
+     if (!scon || !qemu_console_is_graphic(scon->dcl.con)) {
+         return;
+     }
+ 
++#ifdef __ANDROID__
++    SDL_GL_GetDrawableSize(scon->real_window, &scr_w, &scr_h);
++#else
+     SDL_GetWindowSize(scon->real_window, &scr_w, &scr_h);
++#endif
+     if (qemu_input_is_absolute(scon->dcl.con) || absolute_enabled) {
+         max_x = scr_w - 1;
+         max_y = scr_h - 1;
+@@ -520,14 +658,9 @@
+             sdl_grab_start(scon);
+         }
+     }
+-    surf_w = surface_width(scon->surface);
+-    surf_h = surface_height(scon->surface);
+-    x = (int64_t)ev->motion.x * surf_w / scr_w;
+-    y = (int64_t)ev->motion.y * surf_h / scr_h;
+-    dx = (int64_t)ev->motion.xrel * surf_w / scr_w;
+-    dy = (int64_t)ev->motion.yrel * surf_h / scr_h;
+     if (gui_grab || qemu_input_is_absolute(scon->dcl.con) || absolute_enabled) {
+-        sdl_send_mouse_event(scon, dx, dy, x, y, ev->motion.state);
++        sdl_send_mouse_event(scon, ev->motion.xrel, ev->motion.yrel,
++                             ev->motion.x, ev->motion.y, ev->motion.state);
+     }
+ }
+ 
+@@ -536,16 +669,12 @@
+     int buttonstate = SDL_GetMouseState(NULL, NULL);
+     SDL_MouseButtonEvent *bev;
+     struct sdl2_console *scon = get_scon_from_window(ev->button.windowID);
+-    int scr_w, scr_h, x, y;
+ 
+     if (!scon || !qemu_console_is_graphic(scon->dcl.con)) {
+         return;
+     }
+ 
+     bev = &ev->button;
+-    SDL_GetWindowSize(scon->real_window, &scr_w, &scr_h);
+-    x = (int64_t)bev->x * surface_width(scon->surface) / scr_w;
+-    y = (int64_t)bev->y * surface_height(scon->surface) / scr_h;
+ 
+     if (!gui_grab && !qemu_input_is_absolute(scon->dcl.con)) {
+         if (ev->type == SDL_MOUSEBUTTONUP && bev->button == SDL_BUTTON_LEFT) {
+@@ -558,7 +687,7 @@
+         } else {
+             buttonstate &= ~SDL_BUTTON(bev->button);
+         }
+-        sdl_send_mouse_event(scon, 0, 0, x, y, buttonstate);
++        sdl_send_mouse_event(scon, 0, 0, bev->x, bev->y, buttonstate);
+     }
+ }
+ 
+@@ -610,6 +739,12 @@
          }
          sdl2_redraw(scon);
          break;
@@ -281,15 +340,15 @@
      case SDL_WINDOWEVENT_EXPOSED:
          sdl2_redraw(scon);
          break;
-@@ -613,6 +753,7 @@
+@@ -635,6 +770,7 @@
          break;
      case SDL_WINDOWEVENT_RESTORED:
-         update_displaychangelistener(&scon->dcl, GUI_REFRESH_INTERVAL_DEFAULT);
+         qemu_console_listener_set_refresh(&scon->dcl, GUI_REFRESH_INTERVAL_DEFAULT);
 +        sdl2_redraw(scon);
          break;
      case SDL_WINDOWEVENT_MINIMIZED:
-         update_displaychangelistener(&scon->dcl, 500);
-@@ -631,9 +772,6 @@
+         qemu_console_listener_set_refresh(&scon->dcl, 500);
+@@ -653,9 +789,6 @@
              scon->hidden = true;
          }
          break;
@@ -299,7 +358,7 @@
      case SDL_WINDOWEVENT_HIDDEN:
          scon->hidden = true;
          break;
-@@ -646,6 +784,20 @@
+@@ -668,6 +801,22 @@
      bool allow_close = true;
      int idle = 1;
  
@@ -307,10 +366,12 @@
 +    if (limbo_pending_display_source >= 0) {
 +        int source = limbo_pending_display_source;
 +        int idx;
++        struct sdl2_console *target = sdl2_get_console(0);
 +        limbo_pending_display_source = -1;
 +        idx = (source >= 0 && source <= 3) ? limbo_console_index[source] : -1;
 +        if (idx >= 0 && idx < sdl2_num_outputs &&
-+            idx != sdl2_android_active_console()) {
++            idx != sdl2_android_active_console() &&
++            !(target && target->opengl)) {
 +            limbo_display_source = source;
 +            sdl2_android_activate_console(idx);
 +        }
@@ -320,7 +381,7 @@
      if (scon->last_vm_running != runstate_is_running()) {
          scon->last_vm_running = runstate_is_running();
          sdl_update_caption(scon);
-@@ -690,11 +842,31 @@
+@@ -712,11 +861,31 @@
          case SDL_WINDOWEVENT:
              handle_windowevent(ev);
              break;
@@ -352,7 +413,7 @@
      if (idle) {
          if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
              scon->idle_counter++;
-@@ -706,6 +878,7 @@
+@@ -728,6 +897,7 @@
          scon->idle_counter = 0;
          scon->dcl.update_interval = SDL2_REFRESH_INTERVAL_BUSY;
      }
@@ -360,7 +421,7 @@
  }
  
  static void sdl_mouse_warp(DisplayChangeListener *dcl,
-@@ -875,6 +1048,33 @@
+@@ -950,6 +1120,33 @@
      if (sdl2_num_outputs == 0) {
          return;
      }
@@ -394,7 +455,7 @@
      sdl2_console = g_new0(struct sdl2_console, sdl2_num_outputs);
      for (i = 0; i < sdl2_num_outputs; i++) {
          QemuConsole *con = qemu_console_lookup_by_index(i);
-@@ -911,6 +1111,15 @@
+@@ -987,6 +1184,15 @@
  #endif
      }
  
@@ -639,7 +700,7 @@
                     surface_height(scon->surface));
 --- a/ui/sdl2-input.c
 +++ b/ui/sdl2-input.c
-@@ -29,6 +29,66 @@
+@@ -30,6 +30,66 @@
  #include "ui/sdl2.h"
  #include "trace.h"
  
@@ -706,13 +767,13 @@
  void sdl2_process_key(struct sdl2_console *scon,
                        SDL_KeyboardEvent *ev)
  {
-@@ -52,6 +112,16 @@
+@@ -53,6 +113,16 @@
                  qemu_text_console_put_keysym(s, '\n');
                  break;
              default:
 +#ifdef __ANDROID__
 +                if (!ctrl) {
-+                    int ch = sdl2_qcode_to_ascii(qcode,
++                    int ch = sdl2_qcode_to_ascii(qemu_input_linux_to_qcode(lnx),
 +                        qkbd_state_modifier_get(scon->kbd, QKBD_MOD_SHIFT));
 +                    if (ch) {
 +                        qemu_text_console_put_keysym(s, ch);
@@ -720,14 +781,14 @@
 +                    }
 +                }
 +#endif
-                 qemu_text_console_put_qcode(s, qcode, ctrl);
+                 qemu_text_console_put_linux(s, lnx, ctrl);
                  break;
              }
 --- a/ui/sdl2-gl.c
 +++ b/ui/sdl2-gl.c
-@@ -53,7 +53,11 @@
+@@ -54,7 +54,11 @@
+ 
      SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
-     sdl2_set_scanout_mode(scon, false);
  
 +#ifdef __ANDROID__
 +    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
@@ -737,7 +798,24 @@
      surface_gl_setup_viewport(scon->gls, scon->surface, ww, wh);
  
      surface_gl_render_texture(scon->gls, scon->surface);
-@@ -240,7 +244,11 @@
+@@ -85,6 +89,16 @@
+ 
+     assert(scon->opengl);
+ 
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        /* Android has one native SDL window owned by console 0.  Text
++         * consoles keep their surfaces off-screen and never create a
++         * second window/context. */
++        scon->surface = new_surface;
++        return;
++    }
++#endif
++
+     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+     surface_gl_destroy_texture(scon->gls, scon->surface);
+ 
+@@ -246,7 +260,11 @@
  
      SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
  
@@ -746,9 +824,26 @@
 +#else
      SDL_GetWindowSize(scon->real_window, &ww, &wh);
 +#endif
-     egl_fb_setup_default(&scon->win_fb, ww, wh);
+     egl_fb_setup_default(&scon->win_fb, ww, wh, 0, 0);
      egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
  
+@@ -301,6 +319,16 @@
+ {
+     bool hidden = scon->hidden;
+ 
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        /* Do not create dummy SDL/GL windows for off-screen consoles. */
++        scon->hidden = true;
++        scon->has_dmabuf = false;
++        scon->hidden = hidden;
++        return;
++    }
++#endif
++
+     scon->hidden = true;
+     scon->surface = qemu_create_displaysurface(1, 1);
+     sdl2_window_create(scon);
 --- a/util/qemu-config.c
 +++ b/util/qemu-config.c
 @@ -64,6 +64,7 @@
@@ -759,6 +854,34 @@
      for (i = 0; i < entries; i++) {
          if (drive_config_groups[i] == NULL) {
              drive_config_groups[i] = list;
+--- a/util/oslib-posix.c
++++ b/util/oslib-posix.c
+@@ -27,6 +27,12 @@
+  */
+ 
+ #include "qemu/osdep.h"
++
++#ifdef __ANDROID__
++#include <sys/types.h>
++int shm_open(const char *name, int oflag, mode_t mode);
++int shm_unlink(const char *name);
++#endif
+ #include <termios.h>
+ 
+ #include <glib/gprintf.h>
+--- a/util/meson.build
++++ b/util/meson.build
+@@ -105,7 +105,9 @@
+     util_ss.add(files('filemonitor-stub.c'))
+   endif
+   if host_os == 'linux'
+-    util_ss.add(files('vhost-user-server.c'), vhost_user)
++    if have_vhost_user
++      util_ss.add(files('vhost-user-server.c'), vhost_user)
++    endif
+     util_ss.add(files('vfio-helpers.c'))
+     util_ss.add(files('chardev_open.c'))
+   endif
 --- a/accel/kvm/kvm-all.c
 +++ b/accel/kvm/kvm-all.c
 @@ -16,6 +16,22 @@
@@ -784,7 +907,7 @@
  
  #include <linux/kvm.h>
  
-@@ -2989,7 +3005,11 @@
+@@ -3331,7 +3347,11 @@
      sigaddset(&waitset, SIG_IPI);
  
      do {
@@ -796,3 +919,25 @@
          if (r == -1 && !(errno == EAGAIN || errno == EINTR)) {
              perror("sigtimedwait");
              exit(1);
+--- a/meson.build
++++ b/meson.build
+@@ -1369,7 +1369,7 @@
+ spice_headers = spice.partial_dependency(compile_args: true, includes: true)
+ 
+ rt = not_found
+-if host_os != 'windows'
++if host_os != 'windows' and not cc.has_header('android/api-level.h')
+   have_shm_open = cc.has_function('shm_open')
+   if not have_shm_open
+     rt = cc.find_library('rt', required: true)
+--- a/block/file-posix.c
++++ b/block/file-posix.c
+@@ -427,7 +427,7 @@
+     bs->bl.request_alignment = 0;
+     s->buf_align = 0;
+ 
+-#if defined(__linux__) && defined(STATX_DIOALIGN)
++#if defined(__linux__) && defined(STATX_DIOALIGN) && !defined(__ANDROID__)
+     struct statx stx;
+ 
+     /*

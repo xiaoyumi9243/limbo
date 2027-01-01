@@ -53,7 +53,7 @@ export JAVA_HOME=/path/to/jdk-17
 4. **宿主侧显示尺寸与坐标映射**
    - SDL Android 后端补充 `GL_GetDrawableSize` 与 `SetWindowSize` 实现：向 QEMU 报告真实 Surface 尺寸，并保持窗口尺寸与 Surface 一致，避免画面只占据中间区域或出现大黑边。
    - QEMU `ui/sdl2.c` 在发送绝对鼠标事件前，根据 SDL 渲染区域的 letterbox 偏移与缩放把窗口坐标换算为客户机坐标。
-   - 对应修改位于 `sdl/patches/sdl2-2.0.8-limbo.patch` 与 `qemu/qemu-9.2.4-limbo.patch`。
+   - 对应修改位于 `sdl/patches/sdl2-2.0.8-limbo.patch` 与 `qemu/qemu-11.1.3-limbo.patch`。
 
 5. **刷新间隔运行时配置**
    QEMU `ui/console.c` 导出 `gui_refresh_interval_default` / `gui_refresh_interval_idle`，`ui/sdl2.c` 在轮询时应用运行时值，使应用可以调整渲染刷新率。

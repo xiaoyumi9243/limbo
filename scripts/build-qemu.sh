@@ -3,7 +3,7 @@ set -e
 source "$(dirname "$0")/env.sh"
 source "$(dirname "$0")/extract-qemu.sh" >/dev/null
 
-QSRC="$LIMBO_ROOT/qemu/qemu-9.2.4"
+QSRC="$LIMBO_ROOT/qemu/qemu-11.1.3"
 QB="$QSRC/build"
 WT="$OUT/toolchain"
 mkdir -p "$WT" "$QB"
@@ -50,6 +50,7 @@ if [ ! -f "$QB/build.ninja" ] || ! grep -q "aarch64-softmmu" "$QB/config-host.ma
       --disable-werror --disable-docs --disable-tools \
       --without-default-features --enable-tcg --enable-kvm --enable-slirp \
       --enable-vnc --enable-sdl --enable-pixman \
+      --enable-opengl --enable-virglrenderer \
       --disable-pie --disable-strip --disable-debug-info \
       --prefix="$OUT/qemu-install" )
 fi
@@ -58,9 +59,12 @@ fi
 # re-links the object files into libqemu-system-*.so. On Android the final
 # executable link cannot succeed (no main(), no openpty()/shm_* in libc), so
 # keep going after that failure instead of stopping the whole build.
-# Build only the two system-emulator static libraries: the standalone qemu-system-*
-# executables and test binaries are never shipped and fail to link on Android anyway.
-ninja -C "$QB" -j"${QEMU_JOBS:-$(nproc)}" -k 0 libqemuutil.a libqemu-x86_64-softmmu.a libqemu-aarch64-softmmu.a || echo "ninja reported errors; continuing with object files" >&2
+# QEMU 11 splits common code into many static archives (libcommon.a, libhwcore.a,
+# libblock.a, ...). Asking for qemu-system-* compiles every object they need;
+# the final executable link is expected to fail on Android (no main(), no
+# openpty()/shm_* in libc), so -k 0 keeps going and link-qemu.sh re-links the
+# objects into libqemu-system-*.so with the compat libraries.
+ninja -C "$QB" -j"${QEMU_JOBS:-$(nproc)}" -k 0 qemu-system-x86_64 qemu-system-aarch64 || echo "ninja reported errors; continuing with object files" >&2
 # All compilation must have produced its objects before we link the .so files.
 [ -f "$QB/libqemu-x86_64-softmmu.a.p/hw_i386_pc.c.o" ] || { echo "missing objects for x86_64" >&2; exit 1; }
 [ -f "$QB/libqemu-aarch64-softmmu.a.p/hw_arm_virt.c.o" ] || { echo "missing objects for aarch64" >&2; exit 1; }
@@ -73,4 +77,5 @@ cp "$OUT/qemu-link/x86_64/libqemu-system-x86_64.so" "$DEST/"
 cp "$OUT/qemu-link/aarch64/libqemu-system-aarch64.so" "$DEST/"
 rm -f "$DEST/libqemu-system-i386.so"
 cp "$OUT/qemu-img/qemu-img" "$DEST/libqemu-img.so"
+cp "$PREFIX/lib/libepoxy.so" "$PREFIX/lib/libvirglrenderer.so" "$DEST/"
 echo "QEMU libraries -> $DEST"

@@ -657,8 +657,14 @@ private String getQemuLibrary() {
             if (vga.equals("Default")) {
                 //do nothing
             } else if (vga.equals("virtio-gpu-pci")
-                    || vga.equals("virtio-vga")) {
+                    || vga.equals("virtio-vga")
+                    || vga.equals("virtio-gpu-gl-pci")
+                    || vga.equals("virtio-vga-gl")) {
                 // only one VGA adapter may exist, so switch the default one off first
+                if (vga.equals("virtio-gpu-gl-pci") || vga.equals("virtio-vga-gl")) {
+                    paramsList.add("-display");
+                    paramsList.add("sdl,gl=es");
+                }
                 paramsList.add("-vga");
                 paramsList.add("none");
                 paramsList.add("-device");

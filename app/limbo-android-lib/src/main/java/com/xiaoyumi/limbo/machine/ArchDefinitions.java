@@ -86,7 +86,9 @@ public class ArchDefinitions {
             vgaValues.add("cirrus");
             vgaValues.add("vmware");
             vgaValues.add("virtio-vga");
+            vgaValues.add("virtio-vga-gl");
             vgaValues.add("virtio-gpu-pci");
+            vgaValues.add("virtio-gpu-gl-pci");
         }
 
         //override vga for sun4m (32bit) machines to cg3
@@ -96,6 +98,9 @@ public class ArchDefinitions {
 
         if (LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64) {
             vgaValues.add("virtio-gpu-pci");
+            if (LimboApplication.arch == Config.Arch.arm64) {
+                vgaValues.add("virtio-gpu-gl-pci");
+            }
         }
 
         //XXX: some archs don't support vga on QEMU like SPARC64
