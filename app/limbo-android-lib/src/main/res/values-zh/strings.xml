@@ -117,6 +117,14 @@
     <string name="qemu_monitor_closed">监视器连接已关闭。</string>
     <string name="qemu_monitor_empty">请先输入命令。</string>
     <string name="qemu_monitor_help">可尝试：help | info status | info block | info network | quit</string>
+    <string name="qemu_console_connecting">正在连接%1$s…</string>
+    <string name="qemu_console_connected">已连接%1$s。</string>
+    <string name="qemu_console_failed">无法连接%1$s，请确认虚拟机正在运行。</string>
+    <string name="qemu_console_closed">%1$s连接已关闭。</string>
+    <string name="qemu_console_input_hint">在此输入，回车发送</string>
+    <string name="qemu_console_send">发送</string>
+    <string name="qemu_console_retry">重新连接</string>
+    <string name="qemu_console_waiting">等待虚拟机输出…</string>
 
     <string name="snapshot_menu">快照</string>
     <string name="snapshot_title">虚拟机快照</string>

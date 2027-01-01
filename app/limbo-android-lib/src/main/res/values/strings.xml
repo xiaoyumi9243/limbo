@@ -398,6 +398,14 @@
     <string name="qemu_monitor_closed">Monitor connection closed.</string>
     <string name="qemu_monitor_empty">Please enter a command.</string>
     <string name="qemu_monitor_help">Try: help | info status | info block | info network | quit</string>
+    <string name="qemu_console_connecting">Connecting to %1$s…</string>
+    <string name="qemu_console_connected">Connected to %1$s.</string>
+    <string name="qemu_console_failed">Cannot connect to %1$s. Make sure the VM is running.</string>
+    <string name="qemu_console_closed">%1$s connection closed.</string>
+    <string name="qemu_console_input_hint">Type here and press Enter</string>
+    <string name="qemu_console_send">Send</string>
+    <string name="qemu_console_retry">Reconnect</string>
+    <string name="qemu_console_waiting">Waiting for VM output…</string>
     <string name="snapshot_menu">Snapshots</string>
     <string name="snapshot_title">VM Snapshots</string>
     <string name="snapshot_unsupported_title">Snapshots are not available</string>

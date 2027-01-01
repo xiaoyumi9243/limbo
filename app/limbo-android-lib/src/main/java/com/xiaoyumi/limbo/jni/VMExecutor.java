@@ -267,28 +267,26 @@ private String getQemuLibrary() {
             paramsList.add(vncParam);
 
         } else {
-            // Limbo: create off-screen QEMU text consoles for the display
-            // source switcher. SDL's Android backend only supports one native
-            // window, so only the graphic console creates the window and the
-            // other consoles are drawn into it on demand (see ui/sdl2-2d.c).
+            // Limbo: expose the serial and parallel ports as app-private unix
+            // sockets. The SDL display-source switcher renders these consoles
+            // itself in Compose (ComposeQemuConsole.kt) instead of asking
+            // QEMU's SDL backend to paint a text console, so they work the
+            // same in 2D and OpenGL modes.
             paramsList.add("-chardev");
-            paramsList.add("vc,id=limbo_serial_vc");
+            paramsList.add("socket,id=limbo_serial,path="
+                    + Config.getQemuSerialSocketPath(context) + ",server=on,wait=off");
             paramsList.add("-serial");
-            paramsList.add("chardev:limbo_serial_vc");
+            paramsList.add("chardev:limbo_serial");
 
             paramsList.add("-chardev");
-            paramsList.add("vc,id=limbo_parallel_vc");
+            paramsList.add("socket,id=limbo_parallel,path="
+                    + Config.getQemuParallelSocketPath(context) + ",server=on,wait=off");
             paramsList.add("-parallel");
-            paramsList.add("chardev:limbo_parallel_vc");
-
-            paramsList.add("-chardev");
-            paramsList.add("vc,id=limbo_monitor_vc");
-            paramsList.add("-monitor");
-            paramsList.add("chardev:limbo_monitor_vc");
+            paramsList.add("chardev:limbo_parallel");
         }
 
         // Limbo: expose the human monitor (HMP) on an app-private unix socket
-        // so the "QEMU 监视器" dialog can send commands to the running VM.
+        // for the "QEMU 监视器" dialog and the in-place monitor console.
         paramsList.add("-monitor");
         paramsList.add("unix:" + Config.getQemuMonitorSocketPath(context)
                 + ",server=on,wait=off");
@@ -1126,6 +1124,8 @@ private String getQemuLibrary() {
             // to bind an existing unix socket path, which silently leaves both
             // QMP and the HMP monitor unavailable for the new VM.
             deleteStaleSocket(Config.getQemuMonitorSocketPath(LimboApplication.getInstance()));
+            deleteStaleSocket(Config.getQemuSerialSocketPath(LimboApplication.getInstance()));
+            deleteStaleSocket(Config.getQemuParallelSocketPath(LimboApplication.getInstance()));
             deleteStaleSocket(LimboApplication.getLocalQMPSocketPath());
             boolean resuming = getMachine().getPaused() == 1 && new File(getSaveStateName()).exists();
             if (!resuming) {

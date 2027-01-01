@@ -193,9 +193,21 @@ public class Config {
     // HMP (human monitor) exposed to the UI over a unix socket so the user
     // can type commands like "info status" from the VM screen.
     public static String qemuMonitorSocketName = "qemu-monitor.sock";
+    // Serial and parallel backends are plain unix sockets so the Compose
+    // console overlay can show and drive them in both 2D and GL display modes.
+    public static String qemuSerialSocketName = "qemu-serial.sock";
+    public static String qemuParallelSocketName = "qemu-parallel.sock";
 
     public static String getQemuMonitorSocketPath(Context context) {
         return new File(context.getFilesDir(), qemuMonitorSocketName).getAbsolutePath();
+    }
+
+    public static String getQemuSerialSocketPath(Context context) {
+        return new File(context.getFilesDir(), qemuSerialSocketName).getAbsolutePath();
+    }
+
+    public static String getQemuParallelSocketPath(Context context) {
+        return new File(context.getFilesDir(), qemuParallelSocketName).getAbsolutePath();
     }
 
     public static int MAX_DISPLAY_REFRESH_RATE = 100; //Hz

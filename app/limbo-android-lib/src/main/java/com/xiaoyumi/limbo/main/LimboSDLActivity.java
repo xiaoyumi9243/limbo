@@ -104,6 +104,9 @@ public class LimboSDLActivity extends SDLActivity
     private boolean quit = false;
     private View mGap;
     private boolean resettingLayout;
+    private android.view.ViewGroup qemuConsoleContainer;
+    private android.widget.FrameLayout qemuConsoleOverlay;
+    private int activeDisplaySource = 0;
 
     public void showHints() {
         ToastUtils.toastShortTop(this, getString(R.string.PressVolumeDownForRightClick));
@@ -287,12 +290,66 @@ public class LimboSDLActivity extends SDLActivity
         return items;
     }
 
-    private void setDisplaySource(int source) {
+    /**
+     * Switches the display source. The graphic console keeps using SDL, while
+     * the QEMU monitor, serial and parallel consoles are drawn in-place by a
+     * Compose overlay inside the former SDL display area (ComposeQemuConsole).
+     * That overlay talks to the VM through app-private unix sockets, so it
+     * works identically in 2D and OpenGL display modes instead of relying on
+     * QEMU's SDL text console renderer.
+     */
+    public void setDisplaySource(int source) {
+        activeDisplaySource = source;
+        if (source == 0) {
+            hideQemuConsoleOverlay();
+        } else {
+            showQemuConsoleOverlay(source);
+        }
+        // Keep QEMU's SDL window on the graphic console whether or not the
+        // Compose console is showing.
         try {
-            MachineController.getInstance().setDisplaySource(source);
+            MachineController.getInstance().setDisplaySource(0);
         } catch (Throwable t) {
             Log.w(TAG, "Could not switch display source", t);
         }
+    }
+
+    private void showQemuConsoleOverlay(final int source) {
+        if (qemuConsoleContainer == null)
+            return;
+        KeyboardUtils.hideKeyboard(this, mSurface);
+        if (qemuConsoleOverlay == null) {
+            qemuConsoleOverlay = new android.widget.FrameLayout(this);
+            qemuConsoleOverlay.setBackgroundColor(android.graphics.Color.BLACK);
+            qemuConsoleOverlay.setClickable(true);
+            qemuConsoleOverlay.setFocusable(true);
+            qemuConsoleContainer.addView(qemuConsoleOverlay,
+                    new android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        qemuConsoleOverlay.setVisibility(View.VISIBLE);
+        qemuConsoleOverlay.bringToFront();
+        com.xiaoyumi.limbo.compose.QemuConsoleHost.show(this, qemuConsoleOverlay, source,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (activeDisplaySource != 0)
+                                    setDisplaySource(0);
+                            }
+                        });
+                    }
+                });
+    }
+
+    private void hideQemuConsoleOverlay() {
+        KeyboardUtils.hideKeyboard(this, mSurface);
+        com.xiaoyumi.limbo.compose.QemuConsoleHost.dismiss();
+        if (qemuConsoleOverlay != null)
+            qemuConsoleOverlay.setVisibility(View.GONE);
     }
 
     private void dispatchComposeMenu(int itemId) {
@@ -411,6 +468,10 @@ public class LimboSDLActivity extends SDLActivity
         removeListeners();
         quit = true;
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.dismissBusy(this);
+        try {
+            com.xiaoyumi.limbo.compose.QemuConsoleHost.dismiss();
+        } catch (Throwable ignored) {
+        }
         super.onDestroy();
     }
 
@@ -699,6 +760,7 @@ protected void onCreate(Bundle savedInstanceState) {
 
         setContentView(R.layout.limbo_sdl);
         mLayout = (RelativeLayout) findViewById(R.id.sdl_layout);
+        qemuConsoleContainer = (android.view.ViewGroup) findViewById(R.id.sdl_layout);
 
         setupKeyMapManager();
         RelativeLayout mLayout = (RelativeLayout) findViewById(R.id.sdl);
