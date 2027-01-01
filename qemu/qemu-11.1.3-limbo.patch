@@ -798,7 +798,22 @@
      surface_gl_setup_viewport(scon->gls, scon->surface, ww, wh);
  
      surface_gl_render_texture(scon->gls, scon->surface);
-@@ -85,6 +89,16 @@
+@@ -68,6 +72,14 @@
+ 
+     assert(scon->opengl);
+ 
++#ifdef __ANDROID__
++    /* Only console 0 owns the single GL window/context and shader.  Other
++     * consoles (monitor/serial/parallel text consoles, extra outputs) still
++     * receive surface updates from QEMU and must not touch GL here. */
++    if (scon->idx != 0) {
++        return;
++    }
++#endif
+     if (!scon->real_window) {
+         return;
+     }
+@@ -85,6 +97,16 @@
  
      assert(scon->opengl);
  
@@ -815,7 +830,68 @@
      SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
      surface_gl_destroy_texture(scon->gls, scon->surface);
  
-@@ -246,7 +260,11 @@
+@@ -115,6 +137,12 @@
+ 
+     assert(scon->opengl);
+ 
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        /* Console 0's listener already polls SDL events. */
++        return;
++    }
++#endif
+     qemu_console_hw_update(dcl->con);
+     if (scon->updates && scon->real_window) {
+         scon->updates = 0;
+@@ -126,6 +154,11 @@
+ void sdl2_gl_redraw(struct sdl2_console *scon)
+ {
+     assert(scon->opengl);
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        return;
++    }
++#endif
+ 
+     if (scon->scanout_mode) {
+         /* sdl2_gl_scanout_flush actually only care about
+@@ -200,6 +233,11 @@
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 
+     assert(scon->opengl);
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        return;
++    }
++#endif
+     scon->w = 0;
+     scon->h = 0;
+     sdl2_set_scanout_mode(scon, false);
+@@ -217,6 +255,11 @@
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 
+     assert(scon->opengl);
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        return;
++    }
++#endif
+     scon->x = x;
+     scon->y = y;
+     scon->w = w;
+@@ -237,6 +280,11 @@
+     int ww, wh;
+ 
+     assert(scon->opengl);
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        return;
++    }
++#endif
+     if (!scon->scanout_mode) {
+         return;
+     }
+@@ -246,7 +294,11 @@
  
      SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
  
@@ -827,7 +903,19 @@
      egl_fb_setup_default(&scon->win_fb, ww, wh, 0, 0);
      egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
  
-@@ -301,6 +319,16 @@
+@@ -293,6 +345,11 @@
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 
++#ifdef __ANDROID__
++    if (scon->idx != 0) {
++        return false;
++    }
++#endif
+     return scon->has_dmabuf;
+ }
+ #endif
+@@ -301,6 +358,16 @@
  {
      bool hidden = scon->hidden;
  
