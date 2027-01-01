@@ -154,7 +154,8 @@ private fun readState(activity: LimboActivity): EditorState {
         sd = m.sdImagePath,
         sdEnabled = m.isEnableSD,
         boot = m.bootDevice ?: "Default",
-        firmware = m.firmware ?: "Default",
+        firmware = if (Config.Arch.fromMachineArch(m.arch) == Config.Arch.arm64)
+            "AAVMF" else (m.firmware ?: "Default"),
         kernel = m.kernel,
         initrd = m.initRd,
         append = m.append,
@@ -363,8 +364,13 @@ private class EditorOptions(activity: LimboActivity) {
         if (Config.enableEmulatedFloppy) add("Floppy")
     }
     val networks = listOf("None", "User", "TAP")
-    private val firmwareValues = listOf("Default", "OVMF x64", "OVMF ia32")
-    private val firmwareLabels = listOf(
+    private val isArm64Guest =
+        Config.Arch.fromMachineArch(MachineController.getInstance().machine?.arch) == Config.Arch.arm64
+    private val firmwareValues = if (isArm64Guest) listOf("AAVMF")
+        else listOf("Default", "OVMF x64", "OVMF ia32")
+    private val firmwareLabels = if (isArm64Guest) listOf(
+        activity.getString(R.string.firmware_aavmf)
+    ) else listOf(
         activity.getString(R.string.firmware_default),
         activity.getString(R.string.firmware_ovmf_x64),
         activity.getString(R.string.firmware_ovmf_ia32)
@@ -391,11 +397,13 @@ private class EditorOptions(activity: LimboActivity) {
     fun cdControllerValue(label: String) =
         cdControllerValues.getOrElse(cdControllerLabels.indexOf(label)) { "ide" }
 
-    fun firmwareLabel(value: String) =
-        firmwareLabels.getOrElse(firmwareValues.indexOf(value)) { firmwareLabels[0] }
+    fun firmwareLabel(value: String): String =
+        if (isArm64Guest) firmwareLabels[0]
+        else firmwareLabels.getOrElse(firmwareValues.indexOf(value)) { firmwareLabels[0] }
 
-    fun firmwareValue(label: String) =
-        firmwareValues.getOrElse(firmwareLabels.indexOf(label)) { firmwareValues[0] }
+    fun firmwareValue(label: String): String =
+        if (isArm64Guest) "AAVMF"
+        else firmwareValues.getOrElse(firmwareLabels.indexOf(label)) { firmwareValues[0] }
 
     val firmwareLabelsList: List<String> get() = firmwareLabels
 }
