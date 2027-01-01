@@ -99,7 +99,6 @@ public class LimboSDLActivity extends SDLActivity
     // store state
     private AudioTrack audioTrack;
     private AudioRecord mAudioRecord;
-    private boolean monitorMode = false;
     private KeyMapManager mKeyMapManager;
     private ViewListener viewListener;
     private boolean quit = false;
@@ -114,8 +113,6 @@ public class LimboSDLActivity extends SDLActivity
     private androidx.compose.runtime.MutableState<Boolean> composeMenuExpanded;
 
     public void setupToolBar() {
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null) tb.setVisibility(View.GONE);
         composeToolbarVisible = androidx.compose.runtime.SnapshotStateKt.mutableStateOf(
                 LimboSettingsManager.getAlwaysShowMenuToolbar(this),
                 androidx.compose.runtime.SnapshotStateKt.structuralEqualityPolicy());
@@ -425,72 +422,6 @@ public class LimboSDLActivity extends SDLActivity
         setViewListener(null);
     }
 
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        super.onOptionsItemSelected(item);
-        if (item.getItemId() == R.id.itemDrives) {
-            // Show up removable devices dialog
-            if (MachineController.getInstance().getMachine().hasRemovableDevices()) {
-                showComposeDrivesSheet();
-            } else {
-                ToastUtils.toastShort(this, getString(R.string.NoRemovableDevicesAttached));
-            }
-        } else if (item.getItemId() == R.id.itemReset) {
-            LimboActivityCommon.resetVM(this, viewListener);
-        } else if (item.getItemId() == R.id.itemShutdown) {
-            KeyboardUtils.hideKeyboard(this, mSurface);
-            LimboActivityCommon.promptStopVM(this, viewListener);
-        } else if (item.getItemId() == R.id.itemDisconnet) {
-            // keep this SDL window alive: bring the home screen to the front instead of
-            // destroying the activity, so the user can come back to the running display
-            Class<?> client = Config.getClientClass(this);
-            if (client != null) {
-                Intent home = new Intent(this, client);
-                home.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-                startActivity(home);
-            }
-        } else if (item.getItemId() == R.id.itemMouse) {
-            promptMouseMode();
-        } else if (item.getItemId() == KEYBOARD || item.getItemId() == R.id.itemKeyboard) {
-            //XXX: need to delay to work properly
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    toggleKeyboardFlag = KeyboardUtils.showKeyboard(LimboSDLActivity.this, toggleKeyboardFlag, mSurface);
-                }
-            }, 500);
-        } else if (item.getItemId() == R.id.itemMonitor) {
-            if (monitorMode) {
-                showVMDisplay();
-            } else {
-                showMonitor();
-            }
-        } else if (item.getItemId() == R.id.itemVolume) {
-            promptVolume();
-        } else if (item.getItemId() == R.id.itemSaveState) {
-            LimboActivityCommon.promptPause(this, viewListener);
-        } else if (item.getItemId() == R.id.itemCtrlAltDel) {
-            sendCtrlAltDel();
-        } else if (item.getItemId() == R.id.itemHelp) {
-            Help.showHelp(this);
-        } else if (item.getItemId() == R.id.itemHideToolbar) {
-            hideToolbar();
-        } else if (item.getItemId() == R.id.itemDisplay) {
-            promptSDLDisplay();
-        } else if (item.getItemId() == R.id.itemViewLog) {
-            Logger.viewLimboLog(this);
-        } else if (item.getItemId() == R.id.itemKeyboardMapper) {
-            toggleKeyMapper();
-        } else if (item.getItemId() == R.id.itemSendText) {
-            promptSendText();
-        } else if (item.getItemId() == R.id.itemSnapshots) {
-            KeyboardUtils.hideKeyboard(this, mSurface);
-            com.xiaoyumi.limbo.compose.ComposeSnapshotHost.show(this);
-        }
-
-        invalidateOptionsMenu();
-        return true;
-    }
 
     private void promptSendText() {
         String initialTmp = "";
@@ -625,63 +556,6 @@ public class LimboSDLActivity extends SDLActivity
             if (Config.debug)
                 ex.printStackTrace();
         }
-    }
-
-    private void sendCtrlAltDel() {
-        sendCtrlAlt(KeyEvent.KEYCODE_FORWARD_DEL);
-    }
-
-    @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.clear();
-        getMenuInflater().inflate(R.menu.sdlactivitymenu, menu);
-
-        int maxMenuItemsShown = 4;
-        int actionShow = MenuItem.SHOW_AS_ACTION_IF_ROOM;
-        if (ScreenUtils.isLandscapeOrientation(this)) {
-            maxMenuItemsShown = 6;
-            actionShow = MenuItem.SHOW_AS_ACTION_ALWAYS;
-        }
-
-        // Remove Monitor console for SDL2 it creates 2 SDL windows and SDL for
-        // android supports only 1
-        menu.removeItem(menu.findItem(R.id.itemMonitor).getItemId());
-
-        // Remove scaling for now
-        menu.removeItem(menu.findItem(R.id.itemScaling).getItemId());
-
-        // Remove external mouse for now
-        menu.removeItem(menu.findItem(R.id.itemExternalMouse).getItemId());
-
-        menu.removeItem(menu.findItem(R.id.itemCtrlAltDel).getItemId());
-        menu.removeItem(menu.findItem(R.id.itemCtrlC).getItemId());
-
-        if (MachineController.getInstance().getMachine().getSoundCard() == null) {
-            menu.removeItem(menu.findItem(R.id.itemVolume).getItemId());
-            maxMenuItemsShown--;
-        }
-
-        for (int i = 0; i < menu.size() && i < maxMenuItemsShown; i++) {
-            menu.getItem(i).setShowAsAction(actionShow);
-        }
-        return true;
-    }
-
-    private void showMonitor() {
-        new Thread(new Runnable() {
-            public void run() {
-                monitorMode = true;
-                //TODO: enable qemu monitor if and when libSDL for Android allows
-                // multiple windows
-                sendCtrlAlt(KeyEvent.KEYCODE_2);
-            }
-        }).start();
-
-    }
-
-    private void showVMDisplay() {
-        monitorMode = false;
-        sendCtrlAlt(KeyEvent.KEYCODE_1);
     }
 
     // FIXME: We need this to able to catch complex characters strings like

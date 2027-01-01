@@ -63,6 +63,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.compose.ui.platform.ComposeView;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.widget.NestedScrollView;
 import android.view.ViewGroup;
@@ -84,6 +85,7 @@ import com.xiaoyumi.limbo.machine.Machine.FileType;
 import com.xiaoyumi.limbo.machine.MachineAction;
 import com.xiaoyumi.limbo.machine.MachineController;
 import com.xiaoyumi.limbo.qemuimg.QemuImg;
+import com.xiaoyumi.limbo.qmp.QmpClient;
 import com.xiaoyumi.limbo.machine.MachineController.MachineStatus;
 import com.xiaoyumi.limbo.machine.MachineExporter;
 import com.xiaoyumi.limbo.machine.MachineFilePaths;
@@ -92,7 +94,6 @@ import com.xiaoyumi.limbo.machine.MachineProperty;
 import com.xiaoyumi.limbo.machine.MachineProperty;
 import com.xiaoyumi.limbo.network.NetworkUtils;
 import com.xiaoyumi.limbo.toast.ToastUtils;
-import com.xiaoyumi.limbo.ui.SpinnerAdapter;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -108,37 +109,19 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import com.xiaoyumi.limbo.qmp.QmpClient;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+/**
+ * Single-window host for the Compose UI. All launcher, editor, settings and
+ * monitor screens are Compose destinations; this activity only owns Android
+ * lifecycle, file pickers, dialogs, and the machine/emulator plumbing.
+ */
 public class LimboActivity extends AppCompatActivity
         implements MachineController.OnMachineStatusChangeListener,
-        MachineController.OnEventListener, Observer {
+        MachineController.OnEventListener {
 
     private static final String TAG = "LimboActivity";
 
-    private static final int HELP = 0;
-    private static final int QUIT = 1;
-    private static final int INSTALL = 2;
-    private static final int DELETE = 3;
-    private static final int EXPORT = 4;
-    private static final int IMPORT = 5;
-    private static final int CHANGELOG = 6;
-    private static final int LICENSE = 7;
-    private static final int VIEWLOG = 8;
-    private static final int CREATE = 9;
-    private static final int SETTINGS = 13;
-    private static final int TOOLS = 14;
-    private static final int IMPORT_BIOS_FILE = 15;
-    private static final int DONE = 100;
-
-    // disk mapping
-    private static final Hashtable<FileType, DiskInfo> diskMapping = new Hashtable<>();
-
     private static boolean libLoaded;
-    public View parent;
-    private boolean machineLoaded;
-    private boolean homeMode = true;
     private boolean editMode = false;
     private String pendingStartMachine = null;
     private boolean creatingMachine = false;
@@ -148,25 +131,9 @@ public class LimboActivity extends AppCompatActivity
     private static final int REQ_PICK_REMOVABLE = 9001;
     private String pendingRemovableDevice = null;
     private boolean pendingScreenshotAfterPermission = false;
-    private TextView cdRomSubtitleView = null;
-    public static final String EXTRA_EDIT_MACHINE = "com.xiaoyumi.limbo.extra.EDIT_MACHINE";
     public static final String EXTRA_CREATE_MACHINE = "com.xiaoyumi.limbo.extra.CREATE_MACHINE";
-    private boolean editorActivity = false;
-    private FrameLayout mHomeLayout;
-    private LinearLayout mHomeList;
-    private TextView mHomeEmpty;
-    private com.google.android.material.floatingactionbutton.FloatingActionButton mFabNew;
-    private View mScrollLayout;
-    private View mMachineRow;
-    private View mStatusRow;
-    private View mControlsRow;
     private FileType browseFileType = null;
 
-    // Bottom navigation + resource overview page
-    private FrameLayout mPerfLayout;
-    private com.google.android.material.bottomnavigation.BottomNavigationView mBottomNav;
-    private boolean perfMode = false;
-    private FrameLayout mComposeRoot;
     private boolean composeVisible = false;
     private boolean composeEditorVisible = false;
     /** An editor window was requested and its machine is still loading. */
@@ -184,911 +151,18 @@ public class LimboActivity extends AppCompatActivity
     private androidx.navigation.NavController rootNavController;
     private boolean pendingComposeSettings = false;
     private boolean pendingComposeEditor = false;
-    private boolean syncingNavSelection = false;
-    private final Handler perfHandler = new Handler(Looper.getMainLooper());
-    private Runnable perfTick;
 
-    //Widgets
-    private ImageView mStatus;
-    private EditText mDNS;
-    private EditText mHOSTFWD;
-    private EditText mAppend;
-    private EditText mExtraParams;
-    private TextView mStatusText;
-    private Spinner mMachine;
-    private Spinner mCPU;
-    private Spinner mMachineType;
-    private Spinner mCPUNum;
-    private Spinner mKernel;
-    private Spinner mInitrd;
-    // HDD
-    private ImageView mHDAOptions;
-    private Spinner mHDA;
-    private Spinner mDiskController;
-    private Spinner mCDController;
-    private boolean populatingControllers = false;
     private static final String[] DISK_CONTROLLER_VALUES = {"ide", "scsi", "ahci", "virtio-blk", "virtio-scsi", "nvme"};
     private static final String[] DISK_CONTROLLER_LABELS = {"IDE", "SCSI", "AHCI", "virtio-blk", "virtio-scsi", "NVMe"};
     private static final String[] CD_CONTROLLER_VALUES = {"ide", "scsi", "virtio"};
     private static final String[] CD_CONTROLLER_LABELS = {"IDE", "SCSI", "VirtIO"};
-    private ImageView mHDBOptions;
-    private Spinner mHDB;
-    private ImageView mHDCOptions;
-    private Spinner mHDC;
-    private ImageView mHDDOptions;
-    private Spinner mHDD;
-    private Spinner mSharedFolder;
 
-    //removable
-    private Spinner mCD;
-    private Spinner mFDA;
-    private Spinner mFDB;
-    private Spinner mSD;
-    private CheckBox mCDenable;
-    private CheckBox mFDAenable;
-    private CheckBox mFDBenable;
-    private CheckBox mSDenable;
-    private ImageView mCDOptions;
-
-    // misc
-    private Spinner mRamSize;
-    private Spinner mBootDevices;
-    private Spinner mFirmware;
-    private Spinner mNetworkCard;
-    // true only when the user actually opened/picked the network mode spinner, so the
-    // warnings are not repeated every time the network sheet is re-inflated
-    private boolean mNetConfigUserTouched = false;
-    private Spinner mNetConfig;
-    private Spinner mVGAConfig;
-    private Spinner mSoundCard;
-    private Spinner mUI;
-    private CheckBox mDisableACPI;
-    private CheckBox mDisableHPET;
-    private CheckBox mDisableTSC;
-    private CheckBox mEnableKVM;
-    private CheckBox mEnableMTTCG;
-    private Spinner mKeyboard;
-    private Spinner mMouse;
-
-    // buttons
-    private com.google.android.material.button.MaterialButton mStart;
-    private com.google.android.material.button.MaterialButton mPause;
-    private com.google.android.material.button.MaterialButton mStop;
-    private com.google.android.material.button.MaterialButton mRestart;
-
-    //sections
-    private LinearLayout mCPUSectionDetails;
-    private LinearLayout mStorageSectionDetails;
-    private LinearLayout mUserInterfaceSectionDetails;
-    private LinearLayout mAdvancedSectionDetails;
-    private LinearLayout mBootSectionDetails;
-    private LinearLayout mGraphicsSectionDetails;
-    private LinearLayout mRemovableStorageSectionDetails;
-    private LinearLayout mNetworkSectionDetails;
-    private LinearLayout mAudioSectionDetails;
-
-    //summary
-    private TextView mUISectionSummary;
-    private TextView mCPUSectionSummary;
-    private TextView mStorageSectionSummary;
-    private TextView mRemovableStorageSectionSummary;
-    private TextView mGraphicsSectionSummary;
-    private TextView mAudioSectionSummary;
-    private TextView mNetworkSectionSummary;
-    private TextView mBootSectionSummary;
-    private TextView mAdvancedSectionSummary;
-
-    //layouts
-    private NestedScrollView mScrollView;
-    private boolean firstMTTCGCheck;
+    private FileType pendingDiskFileType;
+    private static String pendingLogSave;
+    private boolean editorExiting;
     private ViewListener viewListener;
+    private androidx.activity.OnBackPressedCallback rootBackCallback;
 
-    public void changeStatus(final MachineStatus status_changed) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (MachineController.getInstance().isRunning() || status_changed == MachineStatus.Running) {
-                    mStatus.setImageResource(R.drawable.ic_on);
-                    if (mUI.getSelectedItemPosition() == 0) {
-                        // VNC
-                        mStatusText.setText(R.string.Running);
-                        //XXX: we block the user from changing the drives
-                        // from this activitybecause sdl is suspended and the thread will block
-                        // so they have to change it from within the SDL Activity
-                        enableRemovableDiskValues(true);
-                    } else {
-                        // SDL is always suspend in the background
-                        mStatusText.setText(R.string.Suspended);
-                        enableRemovableDiskValues(false);
-                    }
-                    unlockRemovableDevices(false);
-                    enableNonRemovableDeviceOptions(false);
-                    mMachine.setEnabled(false);
-                } else if (status_changed == MachineStatus.Ready || status_changed == MachineStatus.Stopped) {
-                    dismissShutdownProgress();
-                    mStatus.setImageResource(R.drawable.ic_off);
-                    mStatusText.setText(R.string.Stopped);
-                    unlockRemovableDevices(true);
-                    enableRemovableDiskValues(true);
-                    enableNonRemovableDeviceOptions(true);
-                } else if (status_changed == MachineStatus.Saving) {
-                    mStatus.setImageResource(R.drawable.ic_on);
-                    mStatusText.setText(R.string.savingState);
-                    unlockRemovableDevices(false);
-                    enableRemovableDiskValues(false);
-                    enableNonRemovableDeviceOptions(false);
-                } else if (status_changed == MachineStatus.Paused) {
-                    mStatus.setImageResource(R.drawable.ic_on);
-                    mStatusText.setText(R.string.paused);
-                    unlockRemovableDevices(false);
-                    enableRemovableDiskValues(false);
-                    enableNonRemovableDeviceOptions(false);
-                }
-            }
-        });
-    }
-
-    private void onTap() {
-        String userid = LimboApplication.getUserId(this);
-        if (!(new File("/dev/net/tun")).exists()) {
-            LimboActivityCommon.tapNotSupported(this, userid);
-            return;
-        }
-        LimboActivityCommon.promptTap(this, userid);
-    }
-
-    public void setUserPressed(boolean pressed) {
-        if (pressed) {
-            setupMiscOptions();
-            setupNonRemovableDiskListeners();
-            enableRemovableDiskListeners();
-        } else {
-            disableListeners();
-            disableRemovableDiskListeners();
-        }
-    }
-
-    private void disableRemovableDiskListeners() {
-        disableRemovableDiskListener(mCDenable, mCD);
-        disableRemovableDiskListener(mFDAenable, mFDA);
-        disableRemovableDiskListener(mFDBenable, mFDB);
-        disableRemovableDiskListener(mSDenable, mSD);
-    }
-
-    private void disableRemovableDiskListener(CheckBox enableDrive, Spinner spinner) {
-        enableDrive.setOnCheckedChangeListener(null);
-        spinner.setOnItemSelectedListener(null);
-    }
-
-    private void enableRemovableDiskListeners() {
-        enableRemovableDiskListener(mCD, mCDenable, mCDOptions, MachineProperty.CDROM, FileType.CDROM);
-        enableRemovableDiskListener(mFDA, mFDAenable, null, MachineProperty.FDA, FileType.FDA);
-        enableRemovableDiskListener(mFDB, mFDBenable, null, MachineProperty.FDB, FileType.FDB);
-        enableRemovableDiskListener(mSD, mSDenable, null, MachineProperty.SD, FileType.SD);
-    }
-
-    private void enableRemovableDiskListener(final Spinner spinner, final CheckBox driveEnable,
-                                             final ImageView driveOptions,
-                                             final MachineProperty driveName,
-                                             final FileType fileType) {
-        spinner.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String value = (String) ((ArrayAdapter<?>) spinner.getAdapter()).getItem(position);
-                if (position == 1 && driveEnable.isChecked()) {
-                    browseFileType = fileType;
-                    LimboFileManager.browse(LimboActivity.this, browseFileType, Config.OPEN_IMAGE_FILE_REQUEST_CODE);
-                    spinner.setSelection(0);
-                } else {
-                    notifyFieldChange(MachineProperty.REMOVABLE_DRIVE, new Object[]{driveName, value});
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-        driveEnable.setOnCheckedChangeListener(
-                new OnCheckedChangeListener() {
-                    public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                        spinner.setEnabled(isChecked);
-                        notifyFieldChange(MachineProperty.DRIVE_ENABLED, new Object[]{driveName, isChecked});
-                        triggerUpdateSpinner(spinner);
-                    }
-
-                }
-        );
-        if(driveOptions!=null) {
-            driveOptions.setOnClickListener(new OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if(driveEnable.isChecked())
-                        promptDriveInterface(driveName);
-                }
-            });
-        }
-    }
-
-
-    private void setupMiscOptions() {
-
-        mCPU.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String cpu = (String) ((ArrayAdapter<?>) mCPU.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.CPU, cpu);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mMachineType.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String machineType = (String) ((ArrayAdapter<?>) mMachineType.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.MACHINETYPE, machineType);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mUI.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String ui = (String) ((ArrayAdapter<?>) mUI.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.UI, ui);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mCPUNum.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                final String cpuNum = (String) ((ArrayAdapter<?>) mCPUNum.getAdapter()).getItem(position);
-                if (position > 0 && getMachine().getEnableMTTCG() != 1 && getMachine().getEnableKVM() != 1 && !firstMTTCGCheck) {
-                    firstMTTCGCheck = true;
-                    promptMultiCPU(cpuNum);
-                } else {
-                    notifyFieldChange(MachineProperty.CPUNUM, cpuNum);
-                }
-                mDisableTSC.setChecked(position > 0 && (LimboApplication.arch == Config.Arch.x86 ||
-                        LimboApplication.arch == Config.Arch.x86_64));
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mRamSize.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String ram = (String) ((ArrayAdapter<?>) mRamSize.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.MEMORY, ram);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-
-            }
-        });
-
-        mKernel.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String kernel = (String) ((ArrayAdapter<?>) mKernel.getAdapter()).getItem(position);
-                if (position == 0) {
-                    notifyFieldChange(MachineProperty.KERNEL, null);
-                } else if (position == 1) {
-                    browseFileType = FileType.KERNEL;
-                    LimboFileManager.browse(LimboActivity.this, browseFileType, Config.OPEN_IMAGE_FILE_REQUEST_CODE);
-                    mKernel.setSelection(0);
-                } else if (position > 1) {
-                    notifyFieldChange(MachineProperty.KERNEL, kernel);
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mInitrd.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String initrd = (String) ((ArrayAdapter<?>) mInitrd.getAdapter()).getItem(position);
-                if (position == 0) {
-                    // empty entry: do not store the "None" label as an initrd path
-                    notifyFieldChange(MachineProperty.INITRD, null);
-                } else if (position == 1) {
-                    browseFileType = FileType.INITRD;
-                    LimboFileManager.browse(LimboActivity.this, browseFileType, Config.OPEN_IMAGE_FILE_REQUEST_CODE);
-                    mInitrd.setSelection(0);
-                } else if (position > 1) {
-                    notifyFieldChange(MachineProperty.INITRD, initrd);
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mFirmware.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                if (position < 0 || position >= mFirmwareValues.length)
-                    return;
-                String value = mFirmwareValues[position];
-                if (Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64
-                        && !"AAVMF".equals(value)) {
-                    // AArch64 has no built-in BIOS; undo any stale spinner event.
-                    syncFirmwareSelection();
-                    return;
-                }
-                notifyFieldChange(MachineProperty.FIRMWARE, value);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mBootDevices.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-
-                String bootDev = (String) ((ArrayAdapter<?>) mBootDevices.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.BOOT_CONFIG, bootDev);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mNetConfig.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN)
-                    mNetConfigUserTouched = true;
-                return false;
-            }
-        });
-
-        mNetConfig.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-
-                String netcfg = (String) ((ArrayAdapter<?>) mNetConfig.getAdapter()).getItem(position);
-                String previousNetcfg = getMachine().getNetwork();
-                boolean userPicked = mNetConfigUserTouched;
-                mNetConfigUserTouched = false;
-                notifyFieldChange(MachineProperty.NETCONFIG, netcfg);
-                if (position > 0 && getMachine().getPaused() == 0
-                        && MachineController.getInstance().getCurrStatus() != MachineStatus.Running) {
-                    mNetworkCard.setEnabled(true);
-                    mDNS.setEnabled(true);
-                    mHOSTFWD.setEnabled(true);
-                } else {
-                    mNetworkCard.setEnabled(false);
-                    mDNS.setEnabled(false);
-                    mHOSTFWD.setEnabled(false);
-                }
-
-                // only react to an explicit user switch, never to the selection that is
-                // restored programmatically when this panel is shown again
-                if (userPicked && !netcfg.equals(previousNetcfg)) {
-                    if (netcfg.equals("TAP")) {
-                        onTap();
-                    } else if (netcfg.equals("User")) {
-                        LimboActivityCommon.onNetworkUser(LimboActivity.this);
-                    }
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mNetworkCard.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                if (position < 0 || position >= mNetworkCard.getCount()) {
-                    mNetworkCard.setSelection(0);
-                    return;
-                }
-                String niccfg = (String) ((ArrayAdapter<?>) mNetworkCard.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.NICCONFIG, niccfg);
-            }
-
-            public void onNothingSelected(final AdapterView<?> parentView) {
-            }
-        });
-
-        mVGAConfig.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String vgacfg = (String) ((ArrayAdapter<?>) mVGAConfig.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.VGA, vgacfg);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mSoundCard.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String sndcfg = (String) ((ArrayAdapter<?>) mSoundCard.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.SOUNDCARD, sndcfg);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mDisableACPI.setOnCheckedChangeListener(new OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                if (getMachine() == null)
-                    return;
-                notifyFieldChange(MachineProperty.DISABLE_ACPI, isChecked);
-            }
-        });
-
-        mDisableHPET.setOnCheckedChangeListener(new OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                if (getMachine() == null)
-                    return;
-                notifyFieldChange(MachineProperty.DISABLE_HPET, isChecked);
-            }
-        });
-
-        mDisableTSC.setOnCheckedChangeListener(new OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                if (getMachine() == null)
-                    return;
-                notifyFieldChange(MachineProperty.DISABLE_TSC, isChecked);
-            }
-        });
-
-        mDNS.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View view, boolean hasFocus) {
-                if (getMachine() == null)
-                    return;
-                if (!hasFocus) {
-                    setDNSServer(mDNS.getText().toString());
-                    LimboSettingsManager.setDNSServer(LimboActivity.this, mDNS.getText().toString());
-                }
-            }
-        });
-
-        mHOSTFWD.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View view, boolean hasFocus) {
-                if (getMachine() == null)
-                    return;
-                if (!hasFocus) {
-                    notifyFieldChange(MachineProperty.HOSTFWD, mHOSTFWD.getText().toString());
-                }
-            }
-        });
-
-        mAppend.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View view, boolean hasFocus) {
-                if (getMachine() == null)
-                    return;
-                if (!hasFocus) {
-                    notifyFieldChange(MachineProperty.APPEND, mAppend.getText().toString());
-                }
-            }
-        });
-
-        mExtraParams.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View view, boolean hasFocus) {
-                if (getMachine() == null)
-                    return;
-                if (!hasFocus) {
-                    notifyFieldChange(MachineProperty.EXTRA_PARAMS, mExtraParams.getText().toString());
-                }
-            }
-        });
-
-        OnClickListener resetClickListener = new OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                view.setFocusableInTouchMode(true);
-                view.setFocusable(true);
-            }
-        };
-
-        mDNS.setOnClickListener(resetClickListener);
-        mAppend.setOnClickListener(resetClickListener);
-        mHOSTFWD.setOnClickListener(resetClickListener);
-        mExtraParams.setOnClickListener(resetClickListener);
-        mEnableKVM.setOnCheckedChangeListener(new OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                if (getMachine() == null)
-                    return;
-                if (isChecked) {
-                    promptKVM();
-                } else {
-                    notifyFieldChange(MachineProperty.ENABLE_KVM, isChecked);
-                }
-
-            }
-
-        });
-
-        mEnableMTTCG.setOnCheckedChangeListener(new OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton viewButton, boolean isChecked) {
-                if (getMachine() == null)
-                    return;
-                // No confirmation dialog for MTTCG: it only affects emulation
-                // speed, so the checkbox applies immediately.
-                notifyFieldChange(MachineProperty.ENABLE_MTTCG, isChecked);
-            }
-        });
-
-        mKeyboard.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-                String keyboardCfg = (String) ((ArrayAdapter<?>) mKeyboard.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.KEYBOARD, keyboardCfg);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mMouse.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                String mouseCfg = (String) ((ArrayAdapter<?>) mMouse.getAdapter()).getItem(position);
-                notifyFieldChange(MachineProperty.MOUSE, mouseCfg);
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-    }
-
-    private void setCPUOptions() {
-        if (MachineController.getInstance().getCurrStatus() != MachineStatus.Running &&
-                (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64)) {
-            mDisableACPI.setEnabled(true);
-            mDisableHPET.setEnabled(true);
-            mDisableTSC.setEnabled(true);
-        } else {
-            mDisableACPI.setEnabled(false);
-            mDisableHPET.setEnabled(false);
-            mDisableTSC.setEnabled(false);
-        }
-    }
-
-    private void setArchOptions() {
-        if (!machineLoaded) {
-            populateMachineType(getMachine().getMachineType());
-            populateCPUs(getMachine().getCpu());
-            populateNetDevices(getMachine().getNetworkCard());
-        }
-    }
-
-    private void promptKVM() {
-        DialogInterface.OnClickListener okListener = new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int which) {
-                notifyFieldChange(MachineProperty.ENABLE_KVM, true);
-                mEnableMTTCG.setChecked(false);
-            }
-        };
-
-        DialogInterface.OnClickListener cancelListener =
-                new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface dialog, int which) {
-                        mEnableKVM.setChecked(false);
-                        notifyFieldChange(MachineProperty.ENABLE_KVM, false);
-                    }
-                };
-
-        DialogUtils.UIAlert(LimboActivity.this, getString(R.string.EnableKVM),
-                getString(R.string.EnableKVMWarning),
-                16, false, getString(android.R.string.ok),
-                okListener, getString(android.R.string.cancel),
-                cancelListener, "", null);
-    }
-
-    private void promptMultiCPU(final String cpuNum) {
-        DialogInterface.OnClickListener okListener = new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int which) {
-                notifyFieldChange(MachineProperty.CPUNUM, cpuNum);
-            }
-        };
-        DialogInterface.OnClickListener cancelListener =
-                new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface dialog, int which) {
-                        mCPUNum.setSelection(0);
-                    }
-                };
-        DialogInterface.OnClickListener helpListener =
-                new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface dialog, int which) {
-                        mCPUNum.setSelection(0);
-                        LimboActivityCommon.goToURL(LimboActivity.this, Config.faqLink);
-                    }
-                };
-        DialogUtils.UIAlert(LimboActivity.this, getString(R.string.multipleVCPU),
-                getString(R.string.multipleVCPUWarning)
-                        + ((LimboApplication.arch == Config.Arch.x86_64) ?
-                        getString(R.string.disableTSCInstructions) : "")
-                        + " " + getString(R.string.DoYouWantToContinue),
-                16, false, getString(android.R.string.ok), okListener,
-                getString(android.R.string.cancel), cancelListener, getString(R.string.vCPUHelp), helpListener);
-    }
-
-    private void populateDriveControllers() {
-        populatingControllers = true;
-        ArrayAdapter<String> diskAdapter =
-                new ArrayAdapter<>(this, R.layout.custom_spinner_item, DISK_CONTROLLER_LABELS);
-        diskAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mDiskController.setAdapter(diskAdapter);
-        ArrayAdapter<String> cdAdapter =
-                new ArrayAdapter<>(this, R.layout.custom_spinner_item, CD_CONTROLLER_LABELS);
-        cdAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mCDController.setAdapter(cdAdapter);
-        if (getMachine() != null) {
-            mDiskController.setSelection(indexOfInterface(DISK_CONTROLLER_VALUES, getMachine().getHdaInterface()));
-            mCDController.setSelection(indexOfInterface(CD_CONTROLLER_VALUES, getMachine().getCDInterface()));
-        }
-        populatingControllers = false;
-    }
-
-    private int indexOfInterface(String[] values, String current) {
-        if (current != null) {
-            for (int i = 0; i < values.length; i++) {
-                if (values[i].equals(current))
-                    return i;
-            }
-        }
-        return 0;
-    }
-
-    private void setupDriveControllerListeners() {
-        mDiskController.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (populatingControllers || getMachine() == null)
-                    return;
-                String value = DISK_CONTROLLER_VALUES[position];
-                if (value.equals(getMachine().getHdaInterface()))
-                    return;
-                // one selector drives every fixed disk of the machine
-                notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDA, value});
-                notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDB, value});
-                notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDC, value});
-                notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDD, value});
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-        mCDController.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (populatingControllers || getMachine() == null)
-                    return;
-                String value = CD_CONTROLLER_VALUES[position];
-                if (value.equals(getMachine().getCDInterface()))
-                    return;
-                notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.CDROM, value});
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-    }
-
-    private void setupNonRemovableDiskListeners() {
-        setupDriveControllerListeners();
-        setupNonRemovableDiskListener(mHDA, mHDAOptions, MachineProperty.HDA, FileType.HDA);
-        setupNonRemovableDiskListener(mHDB, mHDBOptions, MachineProperty.HDB, FileType.HDB);
-        setupNonRemovableDiskListener(mHDC, mHDCOptions, MachineProperty.HDC, FileType.HDC);
-        setupNonRemovableDiskListener(mHDD, mHDDOptions, MachineProperty.HDD, FileType.HDD);
-        setupSharedFolderDisk();
-    }
-
-    private void setupNonRemovableDiskListener(final Spinner diskSpinner, final ImageView diskImage,
-                                               final MachineProperty machineDriveName,
-                                               final FileType diskFileType) {
-        diskSpinner.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (getMachine() == null)
-                    return;
-
-                String hdName = (String) ((ArrayAdapter<?>) diskSpinner.getAdapter()).getItem(position);
-                if (position == 1) {
-                    promptImageName(LimboActivity.this, diskFileType);
-                    diskSpinner.setSelection(0);
-                } else if (position == 2) {
-                    browseFileType = diskFileType;
-                    LimboFileManager.browse(LimboActivity.this, browseFileType, Config.OPEN_IMAGE_FILE_REQUEST_CODE);
-                    diskSpinner.setSelection(0);
-                } else if (position == 0) {
-                    // empty entry: clear the drive instead of storing the "None" label
-                    notifyFieldChange(MachineProperty.NON_REMOVABLE_DRIVE, new Object[]{machineDriveName, null});
-                } else {
-                    notifyFieldChange(MachineProperty.NON_REMOVABLE_DRIVE, new Object[]{machineDriveName, hdName});
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        diskImage.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                promptDriveInterface(machineDriveName);
-            }
-        });
-    }
-
-    private void promptDriveInterface(final MachineProperty machineDriveName) {
-        if (getMachine() == null)
-            return;
-        final java.util.List<String> items = machineDriveName == MachineProperty.CDROM
-                ? java.util.Arrays.asList("ide", "scsi", "virtio")
-                : java.util.Arrays.asList("ide", "scsi", "ahci", "virtio-blk", "virtio-scsi", "nvme");
-        final int current = getMachineInterface(machineDriveName,
-                items.toArray(new String[0]));
-        final int[] holderIdRef = new int[1];
-        holderIdRef[0] = composeShowDialog(new com.xiaoyumi.limbo.compose.LimboDialogContent() {
-            @Override
-            public void Render(androidx.compose.runtime.Composer composer, int changed) {
-                com.xiaoyumi.limbo.compose.ComposeDialogsKt.ChoiceDialog(
-                    machineDriveName + " " + getString(R.string.Interface),
-                    items, current,
-                    new kotlin.jvm.functions.Function1<Integer, kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke(Integer i) {
-                            composeDismissDialog(holderIdRef[0]);
-                            notifyFieldChange(MachineProperty.MEDIA_INTERFACE,
-                                    new Object[]{machineDriveName, items.get(i)});
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    },
-                    new kotlin.jvm.functions.Function0<kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke() {
-                            composeDismissDialog(holderIdRef[0]);
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    }, composer, 0);
-            }
-        });
-    }
-
-    private int getMachineInterface(MachineProperty machineDriveName, String[] items) {
-        String hdInterfaceStr = null;
-        switch(machineDriveName) {
-            case HDA:
-                hdInterfaceStr = getMachine().getHdaInterface();
-                break;
-            case HDB:
-                hdInterfaceStr = getMachine().getHdbInterface();
-                break;
-            case HDC:
-                hdInterfaceStr = getMachine().getHdcInterface();
-                break;
-            case HDD:
-                hdInterfaceStr = getMachine().getHddInterface();
-                break;
-            case CDROM:
-                hdInterfaceStr = getMachine().getCDInterface();
-                break;
-        }
-        for(int i=0; i<items.length; i++) {
-            if(items[i].equals(hdInterfaceStr))
-                return i;
-        }
-        return 0;
-    }
-
-    public void setupSharedFolderDisk() {
-        mSharedFolder.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-
-                if (getMachine() == null)
-                    return;
-
-                String shared_folder = (String) ((ArrayAdapter<?>) mSharedFolder.getAdapter()).getItem(position);
-                if (position == 0) {
-                    notifyFieldChange(MachineProperty.SHARED_FOLDER, shared_folder);
-                } else if (position == 1) {
-                    browseFileType = FileType.SHARED_DIR;
-                    LimboFileManager.browse(LimboActivity.this, browseFileType, Config.OPEN_SHARED_DIR_REQUEST_CODE);
-                    mSharedFolder.setSelection(0);
-                } else if (position > 1) {
-                    notifyFieldChange(MachineProperty.SHARED_FOLDER, shared_folder);
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-    }
-
-    protected synchronized void setDNSServer(String string) {
-
-        File resolvConf = new File(LimboApplication.getBasefileDir() + "/etc/resolv.conf");
-        FileOutputStream fileStream = null;
-        try {
-            fileStream = new FileOutputStream(resolvConf);
-            String str = "nameserver " + string + "\n\n";
-            byte[] data = str.getBytes();
-            fileStream.write(data);
-        } catch (Exception ex) {
-            Log.e(TAG, "Could not write DNS to file: " + ex);
-        } finally {
-            if (fileStream != null)
-                try {
-                    fileStream.close();
-                } catch (IOException e) {
-
-                    e.printStackTrace();
-                }
-        }
-    }
-
-    private void disableListeners() {
-        if (mMachine == null)
-            return;
-        mUI.setOnItemSelectedListener(null);
-        mKeyboard.setOnItemSelectedListener(null);
-        mMouse.setOnItemSelectedListener(null);
-        mMachineType.setOnItemSelectedListener(null);
-        mCPU.setOnItemSelectedListener(null);
-        mCPUNum.setOnItemSelectedListener(null);
-        mRamSize.setOnItemSelectedListener(null);
-        mDisableACPI.setOnCheckedChangeListener(null);
-        mDisableHPET.setOnCheckedChangeListener(null);
-        mDisableTSC.setOnCheckedChangeListener(null);
-        mEnableKVM.setOnCheckedChangeListener(null);
-        mEnableMTTCG.setOnCheckedChangeListener(null);
-        mDiskController.setOnItemSelectedListener(null);
-        mCDController.setOnItemSelectedListener(null);
-        mHDA.setOnItemSelectedListener(null);
-        mHDB.setOnItemSelectedListener(null);
-        mHDC.setOnItemSelectedListener(null);
-        mHDD.setOnItemSelectedListener(null);
-        mSharedFolder.setOnItemSelectedListener(null);
-        mBootDevices.setOnItemSelectedListener(null);
-        if (mFirmware != null)
-            mFirmware.setOnItemSelectedListener(null);
-        mKernel.setOnItemSelectedListener(null);
-        mInitrd.setOnItemSelectedListener(null);
-        mAppend.setOnFocusChangeListener(null);
-        mVGAConfig.setOnItemSelectedListener(null);
-        mSoundCard.setOnItemSelectedListener(null);
-        mNetConfig.setOnItemSelectedListener(null);
-        mNetworkCard.setOnItemSelectedListener(null);
-        mDNS.setOnFocusChangeListener(null);
-        mHOSTFWD.setOnFocusChangeListener(null);
-        mExtraParams.setOnFocusChangeListener(null);
-    }
-
-    /**
-     * Called when the activity is first created.
-     */
     @Override
     protected void attachBaseContext(android.content.Context base) {
         super.attachBaseContext(LocaleHelper.wrap(base));
@@ -1100,32 +174,12 @@ public class LimboActivity extends AppCompatActivity
         setupAppEnvironment();
         clearNotifications();
         setupStrictMode();
-        setContentView(R.layout.limbo_main);
-        setupWidgets();
         setupController();
-        setupDiskMapping();
-        createListeners();
-        populateAttributesUI();
-        checkFirstLaunch();
-        setupToolbar();
-        // The ":qemu" watchdog reports a dead emulator through the Compose crash
-        // dialog (showQemuCrashDialog); the old exit-code "show log?" prompt was a
-        // second dialog saying the same thing, so it is gone.
-        checkAndLoadLibs();
-        restore();
         setupListeners();
+        setupComposeHome();
+        checkFirstLaunch();
+        checkAndLoadLibs();
         setupBackNavigation();
-        setupHome();
-        editorActivity = false; // standalone editor activity removed
-        if (editorActivity) {
-            String editName = getIntent().getStringExtra(EXTRA_EDIT_MACHINE);
-            String createName = getIntent().getStringExtra(EXTRA_CREATE_MACHINE);
-            if (editName != null) {
-                beginEditorForExistingMachine(editName);
-            } else if (createName != null) {
-                beginEditorForNewMachine(createName);
-            }
-        }
     }
 
     private void setupAppEnvironment() {
@@ -1144,23 +198,6 @@ public class LimboActivity extends AppCompatActivity
         MachineController.getInstance().addOnStatusChangeListener(this);
         MachineController.getInstance().addOnEventListener(this);
     }
-
-    private void restoreUI(final String machine) {
-        int position = SpinnerAdapter.getItemPosition(mMachine, machine);
-        mMachine.setSelection(position);
-    }
-
-    private void restore() {
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (MachineController.getInstance().isRunning()) {
-                    restoreUI(MachineController.getInstance().getMachineName());
-                }
-            }
-        }, 1000);
-    }
-
     private void checkAndLoadLibs() {
         if (Config.loadNativeLibsEarly)
             if (Config.loadNativeLibsMainThread)
@@ -1173,31 +210,6 @@ public class LimboActivity extends AppCompatActivity
         NotificationManager notificationManager = (NotificationManager) getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE);
         notificationManager.cancelAll();
     }
-
-    private void setupDiskMapping() {
-        diskMapping.clear();
-        addDiskMapping(FileType.HDA, mHDA, null, MachineProperty.HDA);
-        addDiskMapping(FileType.HDB, mHDB, null, MachineProperty.HDB);
-        addDiskMapping(FileType.HDC, mHDC, null, MachineProperty.HDC);
-        addDiskMapping(FileType.HDD, mHDD, null, MachineProperty.HDD);
-        addDiskMapping(FileType.SHARED_DIR, mSharedFolder, null, MachineProperty.SHARED_FOLDER);
-
-        addDiskMapping(FileType.CDROM, mCD, mCDenable, MachineProperty.CDROM);
-        addDiskMapping(FileType.FDA, mFDA, mFDAenable, MachineProperty.FDA);
-        addDiskMapping(FileType.FDB, mFDB, mFDBenable, MachineProperty.FDB);
-        addDiskMapping(FileType.SD, mSD, mSDenable, MachineProperty.SD);
-
-        addDiskMapping(FileType.KERNEL, mKernel, null, MachineProperty.KERNEL);
-        addDiskMapping(FileType.INITRD, mInitrd, null, MachineProperty.INITRD);
-    }
-
-    private void addDiskMapping(FileType fileType, Spinner spinner,
-                                CheckBox enableCheckBox, MachineProperty dbColName) {
-        spinner.setTag(fileType);
-
-        diskMapping.put(fileType, new DiskInfo(spinner, enableCheckBox, dbColName));
-    }
-
     private void setupNativeLibsAsync() {
 
         Thread thread = new Thread(new Runnable() {
@@ -1209,87 +221,6 @@ public class LimboActivity extends AppCompatActivity
         thread.start();
 
     }
-
-    private void createListeners() {
-
-        mMachine.setOnItemSelectedListener(new OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-
-                if (position == 0) {
-                    enableNonRemovableDeviceOptions(false);
-                    enableRemovableDeviceOptions(false);
-                    if (!MachineController.getInstance().isRunning())
-                        notifyAction(MachineAction.LOAD_VM, null);
-                } else if (position == 1) {
-                    mMachine.setSelection(0);
-                    promptMachineName(LimboActivity.this);
-                } else {
-                    final String machine = (String) ((ArrayAdapter<?>) mMachine.getAdapter()).getItem(position);
-                    setUserPressed(false);
-                    machineLoaded = true;
-                    notifyAction(MachineAction.LOAD_VM, machine);
-                }
-            }
-
-            public void onNothingSelected(AdapterView<?> parentView) {
-            }
-        });
-
-        mScrollView.setOnScrollChangeListener(new NestedScrollView.OnScrollChangeListener() {
-            @Override
-            public void onScrollChange(NestedScrollView v, int scrollX, int scrollY, int oldScrollX, int oldScrollY) {
-                savePendingEditText();
-            }
-        });
-
-        mStart.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                if (!Config.loadNativeLibsEarly && Config.loadNativeLibsMainThread) {
-                    setupNativeLibs();
-                }
-                Thread thread = new Thread(new Runnable() {
-                    public void run() {
-                        if (!Config.loadNativeLibsEarly && !Config.loadNativeLibsMainThread) {
-                            setupNativeLibs();
-                        }
-                        onStartButton();
-                    }
-                });
-                thread.setPriority(Thread.MIN_PRIORITY);
-                thread.start();
-            }
-        });
-        mPause.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                onPauseButton();
-            }
-        });
-        mStop.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                onStopButton(false);
-            }
-        });
-        mRestart.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                onRestartButton();
-            }
-        });
-    }
-
-    private void onPauseButton() {
-        if (MachineController.getInstance().isRunning()) {
-            // show the confirmation right here instead of bouncing to the SDL screen
-            LimboActivityCommon.promptPause(this, viewListener);
-        }
-    }
-
-    private void savePendingEditText() {
-        View currentView = getCurrentFocus();
-        if (currentView instanceof EditText) {
-            currentView.setFocusable(false);
-        }
-    }
-
     private void checkFirstLaunch() {
         Thread t = new Thread(new Runnable() {
             public void run() {
@@ -1300,9 +231,6 @@ public class LimboActivity extends AppCompatActivity
         });
         t.start();
     }
-
-    //XXX: this needs to be called from the main thread otherwise
-    //  qemu crashes when it is started later
     public void setupNativeLibs() {
         if (libLoaded)
             return;
@@ -1346,23 +274,6 @@ public class LimboActivity extends AppCompatActivity
     protected void loadQEMULib() {
 
     }
-
-    public void setupToolbar() {
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null)
-            setSupportActionBar(tb);
-
-        final ActionBar ab = getSupportActionBar();
-        if (ab != null) {
-            ab.setHomeAsUpIndicator(R.drawable.ic_limbo);
-            ab.setDisplayShowHomeEnabled(true);
-            ab.setDisplayHomeAsUpEnabled(true);
-            ab.setDisplayShowCustomEnabled(true);
-            ab.setDisplayShowTitleEnabled(true);
-            ab.setTitle(R.string.app_name);
-        }
-    }
-
     private void setupStrictMode() {
         if (Config.debugStrictMode) {
             StrictMode.setThreadPolicy(
@@ -1373,56 +284,38 @@ public class LimboActivity extends AppCompatActivity
                     .build());
         }
     }
-
-    private void populateAttributesUI() {
-        populateMachines(null);
-        populateMachineType(null);
-        populateCPUs(null);
-        populateCPUNum();
-        populateRAM();
-        populateDisks();
-        populateBootDevices();
-        populateFirmware();
-        populateNet();
-        populateNetDevices(null);
-        populateVGA();
-        populateSoundcardConfig();
-        populateUI();
-        populateKeyboardLayout();
-        populateMouse();
-    }
-
-    private void populateDisks() {
-
-        populateDriveControllers();
-
-        //disks
-        populateDiskAdapter(mHDA, FileType.HDA, true);
-        populateDiskAdapter(mHDB, FileType.HDB, true);
-        populateDiskAdapter(mHDC, FileType.HDC, true);
-        populateDiskAdapter(mHDD, FileType.HDD, true);
-        populateDiskAdapter(mSharedFolder, FileType.SHARED_DIR, false);
-
-        //removables drives
-        populateDiskAdapter(mCD, FileType.CDROM, false);
-        populateDiskAdapter(mFDA, FileType.FDA, false);
-        populateDiskAdapter(mFDB, FileType.FDB, false);
-        populateDiskAdapter(mSD, FileType.SD, false);
-
-        //boot
-        populateDiskAdapter(mKernel, FileType.KERNEL, false);
-        populateDiskAdapter(mInitrd, FileType.INITRD, false);
-
-    }
-
     public void onFirstLaunch() {
         promptLicense();
     }
-
-    private void createMachine(String machineName) {
-        createMachine(machineName, "x86_64");
+    private void setupComposeHome() {
+        FrameLayout root = new FrameLayout(this);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ComposeView cv = new ComposeView(this);
+        androidx.lifecycle.ViewTreeLifecycleOwner.set(cv, this);
+        androidx.savedstate.ViewTreeSavedStateRegistryOwner.set(cv, this);
+        root.addView(cv, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        composeVisible = true;
+        applyEdgeToEdge(true);
+        com.xiaoyumi.limbo.compose.ComposeNavKt.attachLimboRoot(cv, this);
     }
 
+    private void applyEdgeToEdge(boolean edge) {
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), !edge);
+        if (!edge)
+            return;
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        androidx.core.view.WindowInsetsControllerCompat controller =
+                androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        boolean night = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        controller.setAppearanceLightStatusBars(!night);
+        controller.setAppearanceLightNavigationBars(!night);
+    }
     private void createMachine(String machineName, String arch) {
         // Last line of defence: never dispatch a create for a name that is
         // already stored, whatever path got here.
@@ -1433,56 +326,17 @@ public class LimboActivity extends AppCompatActivity
         }
         notifyAction(MachineAction.CREATE_VM, new String[]{machineName, arch});
     }
-
     private void machineCreated() {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                // A machine can now be created from the main window as well, so the
-                // editor fields must always be (re)bound once the insert is done.
-                populateMachines(getMachine().getName());
-                enableNonRemovableDeviceOptions(true);
-                enableRemovableDeviceOptions(true);
-                setArchOptions();
-                loadMachine();
                 if (creatingMachine) {
                     creatingMachine = false;
                     machineNameSubmitted = false;
                     showEditor();
-                } else if (!editorActivity) {
-                    refreshHomeList();
                 }
             }
         });
-    }
-
-    private void onDeleteMachine() {
-        if (getMachine() == null) {
-            ToastUtils.toastShort(this, getString(R.string.SelectAMachineFirst));
-            return;
-        }
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                final String name = getMachine().getName();
-                notifyAction(MachineAction.DELETE_VM, getMachine());
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        disableListeners();
-                        disableRemovableDiskListeners();
-                        mMachine.setSelection(0);
-                        notifyAction(MachineAction.LOAD_VM, null);
-                        populateAttributesUI();
-                        ToastUtils.toastShort(LimboActivity.this, getString(R.string.MachineDeleted) + ": " + name);
-                        setupMiscOptions();
-                        setupNonRemovableDiskListeners();
-                        enableRemovableDiskListeners();
-                    }
-                });
-            }
-        });
-        t.start();
-
     }
 
     public void importMachines(final String importFilePath) {
@@ -1538,14 +392,9 @@ public class LimboActivity extends AppCompatActivity
             }
         }).start();
     }
-
     private void startImport(String importFilePath, boolean overwrite) {
-        disableListeners();
-        disableRemovableDiskListeners();
-        mMachine.setSelection(0);
         notifyAction(MachineAction.IMPORT_VMS, new Object[]{importFilePath, overwrite});
     }
-
 
     private void promptLicense() {
         runOnUiThread(new Runnable() {
@@ -1567,136 +416,13 @@ public class LimboActivity extends AppCompatActivity
 
     public void exit() {
         if (MachineController.getInstance().isRunning()) {
-            onStopButton(true);
+            promptStopVMWithProgress();
         } else {
             // Never kill the process here: closing the launcher has to return to the
             // home screen, not destroy the application.
             finish();
         }
     }
-
-    private void unlockRemovableDevices(boolean flag) {
-        mCDenable.setEnabled(flag);
-        mFDAenable.setEnabled(flag);
-        mFDBenable.setEnabled(flag);
-        mSDenable.setEnabled(flag);
-    }
-
-    private void enableRemovableDeviceOptions(boolean flag) {
-        unlockRemovableDevices(flag);
-        enableRemovableDiskValues(flag);
-        if (flag) {
-            // make sure the checkbox -> spinner wiring is always live in the editor
-            enableRemovableDiskListeners();
-        }
-    }
-
-    private void enableRemovableDiskValues(boolean flag) {
-        mCD.setEnabled(flag && mCDenable.isChecked());
-        mFDA.setEnabled(flag && mFDAenable.isChecked());
-        mFDB.setEnabled(flag && mFDBenable.isChecked());
-        mSD.setEnabled(flag && mSDenable.isChecked());
-    }
-
-    private void enableNonRemovableDeviceOptions(boolean flag) {
-        if (MachineController.getInstance().isRunning())
-            flag = false;
-
-        //ui
-        mUI.setEnabled(flag);
-        mKeyboard.setEnabled(Config.enableKeyboardLayoutOption && flag);
-        mMouse.setEnabled(Config.enableMouseOption && flag);
-
-        // Enable everything except removable devices
-        mMachineType.setEnabled(flag);
-        mCPU.setEnabled(flag);
-        mCPUNum.setEnabled(flag);
-        mRamSize.setEnabled(flag);
-        mEnableKVM.setEnabled(flag && Config.enableKVM);
-        mEnableMTTCG.setEnabled(flag && Config.enableMTTCG);
-
-        //drives
-        mDiskController.setEnabled(flag);
-        mCDController.setEnabled(flag);
-        mHDA.setEnabled(flag);
-        mHDAOptions.setEnabled(flag);
-        mHDB.setEnabled(flag);
-        mHDBOptions.setEnabled(flag);
-        mHDC.setEnabled(flag);
-        mHDCOptions.setEnabled(flag);
-        mHDD.setEnabled(flag);
-        mHDDOptions.setEnabled(flag);
-        mSharedFolder.setEnabled(flag);
-
-        //boot
-        mBootDevices.setEnabled(flag);
-        mKernel.setEnabled(flag);
-        mInitrd.setEnabled(flag);
-        mAppend.setEnabled(flag);
-
-        //graphics
-        mVGAConfig.setEnabled(flag);
-
-        //audio
-        if (Config.enableSDLSound && getMachine() != null
-                && getMachine().getEnableVNC() != 1
-                && getMachine().getPaused() == 0)
-            mSoundCard.setEnabled(flag);
-        else
-            mSoundCard.setEnabled(false);
-
-        //net
-        mNetConfig.setEnabled(flag);
-        mNetworkCard.setEnabled(flag && mNetConfig.getSelectedItemPosition() > 0);
-        mDNS.setEnabled(flag && mNetConfig.getSelectedItemPosition() > 0);
-        mHOSTFWD.setEnabled(flag && mNetConfig.getSelectedItemPosition() > 0);
-
-        //advanced
-        mDisableACPI.setEnabled(flag);
-        mDisableHPET.setEnabled(flag);
-        mDisableTSC.setEnabled(flag);
-        mExtraParams.setEnabled(flag);
-
-    }
-
-    // Main event function
-    // Retrives values from saved preferences
-    private void onStartButton() {
-
-        if (getMachine() == null) {
-            ToastUtils.toastShort(LimboActivity.this, getString(R.string.SelectOrCreateVirtualMachineFirst));
-            return;
-        }
-        // focus out of edit texts to make sure they are applied to the db
-        mStart.requestFocus();
-
-        if (!validateFiles()) {
-            // Until now a missing/unreadable image made the button look dead: bail out loudly
-            ToastUtils.toastLong(LimboActivity.this,
-                    getString(R.string.diskFilesMissing));
-            return;
-        }
-
-        try {
-            createMachineDir(MachineController.getInstance().getMachineSaveDir());
-        } catch (Exception ex) {
-            ToastUtils.toastLong(LimboActivity.this, getString(R.string.Error) + ": " + ex);
-            return;
-        }
-
-        // XXX: save the user defined dns server before we start the vm
-        LimboSettingsManager.setDNSServer(this, mDNS.getText().toString());
-
-        //XXX: make sure that bios files are installed in case we ran out of space in the last run
-        FileInstaller.installFiles(LimboActivity.this, false);
-
-        if (getMachine().getEnableVNC() == 1) {
-            startVNC();
-        } else {
-            startSDL();
-        }
-    }
-
     private void createMachineDir(String dir) throws Exception {
         File destDir = new File(dir);
         if (!destDir.exists()) {
@@ -1704,11 +430,6 @@ public class LimboActivity extends AppCompatActivity
                 throw new Exception(getString(R.string.failToCreateMachineDirError));
         }
     }
-
-    /**
-     * Starts the SDL Activity that will later start the native process via the service.
-     * This is done so that the java SDL part is initialized prior to starting the vm.
-     */
     public void startSDL() {
         // The display window owns the screen from here on: never leave the
         // "starting" overlay on the launcher behind it.
@@ -1744,7 +465,6 @@ public class LimboActivity extends AppCompatActivity
             notifyAction(MachineAction.START_VM, null);
         }
     }
-
     private boolean validateFiles() {
         return FileUtils.fileValid(getMachine().getHdaImagePath())
                 && FileUtils.fileValid(getMachine().getHdbImagePath())
@@ -1757,13 +477,26 @@ public class LimboActivity extends AppCompatActivity
                 && FileUtils.fileValid(getMachine().getKernel())
                 && FileUtils.fileValid(getMachine().getInitRd());
     }
-
-    private void onStopButton(boolean exitApp) {
-        KeyboardUtils.hideKeyboard(this, mScrollView);
-        if (MachineController.getInstance().isRunning()) {
-            promptStopVMWithProgress();
+    private void onStartButton() {
+        if (getMachine() == null) {
+            ToastUtils.toastShort(LimboActivity.this, getString(R.string.SelectOrCreateVirtualMachineFirst));
+            return;
+        }
+        if (!validateFiles()) {
+            ToastUtils.toastLong(LimboActivity.this, getString(R.string.diskFilesMissing));
+            return;
+        }
+        try {
+            createMachineDir(MachineController.getInstance().getMachineSaveDir());
+        } catch (Exception ex) {
+            ToastUtils.toastLong(this, getString(R.string.Error) + ": " + ex);
+            return;
+        }
+        FileInstaller.installFiles(LimboActivity.this, false);
+        if (getMachine().getEnableVNC() == 1) {
+            startVNC();
         } else {
-            ToastUtils.toastShort(LimboActivity.this, getString(R.string.vmNotRunning));
+            startSDL();
         }
     }
 
@@ -1795,655 +528,9 @@ public class LimboActivity extends AppCompatActivity
     private void dismissShutdownProgress() {
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.dismissBusy(this);
     }
-
-    private void onRestartButton() {
-        if (!MachineController.getInstance().isRunning()) {
-            ToastUtils.toastShort(LimboActivity.this, getString(R.string.VMNotRunning));
-        }
-        LimboActivityCommon.resetVM(this, viewListener);
-    }
-
-    public void toggleSectionVisibility(View view) {
-        if (view.getVisibility() == View.VISIBLE) {
-            view.setVisibility(View.GONE);
-        } else if (view.getVisibility() == View.GONE || view.getVisibility() == View.INVISIBLE) {
-            view.setVisibility(View.VISIBLE);
-        }
-    }
-
-    public void setupWidgets() {
-        setupSections();
-        mScrollView = findViewById(R.id.scroll_view);
-        mStatus = findViewById(R.id.statusVal);
-        mStatus.setImageResource(R.drawable.ic_off);
-        mStatusText = findViewById(R.id.statusStr);
-
-        mStart = findViewById(R.id.startvm);
-        mPause = findViewById(R.id.pausevm);
-        mStop = findViewById(R.id.stopvm);
-        mRestart = findViewById(R.id.restartvm);
-
-        //Machine
-        mMachine = findViewById(R.id.machineval);
-        if (MachineController.getInstance().isRunning())
-            mMachine.setEnabled(false);
-
-        //ui
-        if (!Config.enable_SDL)
-            mUI.setEnabled(false);
-
-        mKeyboard = findViewById(R.id.keyboardval);
-        mMouse = findViewById(R.id.mouseval);
-
-        //cpu/board
-        mCPU = findViewById(R.id.cpuval);
-        mMachineType = findViewById(R.id.machinetypeval);
-        mCPUNum = findViewById(R.id.cpunumval);
-        mUI = findViewById(R.id.uival);
-        mRamSize = findViewById(R.id.rammemval);
-        mEnableKVM = findViewById(R.id.enablekvmval);
-        mEnableMTTCG = findViewById(R.id.enablemttcgval);
-        mDisableACPI = findViewById(R.id.acpival);
-        mDisableHPET = findViewById(R.id.hpetval);
-        mDisableTSC = findViewById(R.id.tscval);
-
-        //disks
-        mDiskController = findViewById(R.id.diskcontroller);
-        mHDA = findViewById(R.id.hdaimgval);
-        mHDAOptions = findViewById(R.id.hdaoptions);
-        mHDB = findViewById(R.id.hdbimgval);
-        mHDBOptions = findViewById(R.id.hdboptions);
-        mHDC = findViewById(R.id.hdcimgval);
-        mHDCOptions = findViewById(R.id.hdcoptions);
-        mHDD = findViewById(R.id.hddimgval);
-        mHDDOptions = findViewById(R.id.hddoptions);
-
-        LinearLayout sharedFolderLayout = findViewById(R.id.sharedfolderl);
-        if (!Config.enableSharedFolder)
-            sharedFolderLayout.setVisibility(View.GONE);
-        mSharedFolder = findViewById(R.id.sharedfolderval);
-
-        //Removable storage
-        mCDController = findViewById(R.id.cdcontroller);
-        mCD = findViewById(R.id.cdromimgval);
-        mFDA = findViewById(R.id.floppyimgval);
-        mFDB = findViewById(R.id.floppybimgval);
-        mCDOptions = findViewById(R.id.cdromoptions);
-        if (!Config.enableEmulatedFloppy) {
-            LinearLayout mFDALayout = findViewById(R.id.floppyimgl);
-            mFDALayout.setVisibility(View.GONE);
-            LinearLayout mFDBLayout = findViewById(R.id.floppybimgl);
-            mFDBLayout.setVisibility(View.GONE);
-        }
-        mSD = findViewById(R.id.sdcardimgval);
-        if (!Config.enableEmulatedSDCard) {
-            LinearLayout mSDCardLayout = findViewById(R.id.sdcardimgl);
-            mSDCardLayout.setVisibility(View.GONE);
-        }
-        mCDenable = findViewById(R.id.cdromimgcheck);
-        mFDAenable = findViewById(R.id.floppyimgcheck);
-        mFDBenable = findViewById(R.id.floppybimgcheck);
-        mSDenable = findViewById(R.id.sdcardimgcheck);
-
-        //boot
-        mBootDevices = findViewById(R.id.bootfromval);
-        mFirmware = findViewById(R.id.firmwareval);
-        mKernel = findViewById(R.id.kernelval);
-        mInitrd = findViewById(R.id.initrdval);
-        mAppend = findViewById(R.id.appendval);
-
-        //display
-        mVGAConfig = findViewById(R.id.vgacfgval);
-
-        //sound
-        mSoundCard = findViewById(R.id.soundcfgval);
-
-        //network
-        mNetConfig = findViewById(R.id.netcfgval);
-        mNetworkCard = findViewById(R.id.netDevicesVal);
-        mDNS = findViewById(R.id.dnsval);
-        setDefaultDNServer();
-        mHOSTFWD = findViewById(R.id.hostfwdval);
-
-        // advanced
-        mExtraParams = findViewById(R.id.extraparamsval);
-
-        disableFeatures();
-        enableRemovableDeviceOptions(false);
-        enableNonRemovableDeviceOptions(false);
-    }
-
-    private void disableFeatures() {
-
-        LinearLayout mAudioSectionLayout = findViewById(R.id.audiosectionl);
-        if (!Config.enableSDLSound) {
-            mAudioSectionLayout.setVisibility(View.GONE);
-        }
-
-        LinearLayout mDisableTSCLayout = findViewById(R.id.tscl);
-        LinearLayout mDisableACPILayout = findViewById(R.id.acpil);
-        LinearLayout mDisableHPETLayout = findViewById(R.id.hpetl);
-        LinearLayout mEnableKVMLayout = findViewById(R.id.kvml);
-
-        if (LimboApplication.arch != Config.Arch.x86 && LimboApplication.arch != Config.Arch.x86_64) {
-            mDisableTSCLayout.setVisibility(View.GONE);
-            mDisableACPILayout.setVisibility(View.GONE);
-            mDisableHPETLayout.setVisibility(View.GONE);
-        }
-        if (LimboApplication.arch != Config.Arch.x86 && LimboApplication.arch != Config.Arch.x86_64
-                && LimboApplication.arch != Config.Arch.arm && LimboApplication.arch != Config.Arch.arm64) {
-            mEnableKVMLayout.setVisibility(View.GONE);
-        }
-    }
-
-    private void setDefaultDNServer() {
-
-        Thread thread = new Thread(new Runnable() {
-            public void run() {
-                final String defaultDNSServer = LimboSettingsManager.getDNSServer(LimboActivity.this);
-                new Handler(Looper.getMainLooper()).post(new Runnable() {
-                    public void run() {
-                        // Code here will run in UI thread
-                        mDNS.setText(defaultDNSServer);
-                    }
-                });
-            }
-        });
-        thread.setPriority(Thread.MIN_PRIORITY);
-        thread.start();
-
-    }
-
-    private void setupSections() {
-        // Every option group below the toolbar lives in a MaterialCardView. The card shows
-        // only its header; tapping it moves the original detail panel into a bottom sheet.
-        mCPUSectionDetails = findViewById(R.id.cpusectionDetails);
-        mCPUSectionSummary = findViewById(R.id.cpusectionsummaryStr);
-        mStorageSectionDetails = findViewById(R.id.storagesectionDetails);
-        mStorageSectionSummary = findViewById(R.id.storagesectionsummaryStr);
-        mUserInterfaceSectionDetails = findViewById(R.id.userInterfaceDetails);
-        mUISectionSummary = findViewById(R.id.uisectionsummaryStr);
-        mRemovableStorageSectionDetails = findViewById(R.id.removableStoragesectionDetails);
-        mRemovableStorageSectionSummary = findViewById(R.id.removablesectionsummaryStr);
-        mGraphicsSectionDetails = findViewById(R.id.graphicssectionDetails);
-        mGraphicsSectionSummary = findViewById(R.id.graphicssectionsummaryStr);
-        mAudioSectionDetails = findViewById(R.id.audiosectionDetails);
-        mAudioSectionSummary = findViewById(R.id.audiosectionsummaryStr);
-        mNetworkSectionDetails = findViewById(R.id.networksectionDetails);
-        mNetworkSectionSummary = findViewById(R.id.networksectionsummaryStr);
-        mBootSectionDetails = findViewById(R.id.bootsectionDetails);
-        mBootSectionSummary = findViewById(R.id.bootsectionsummaryStr);
-        mAdvancedSectionDetails = findViewById(R.id.advancedSectionDetails);
-        mAdvancedSectionSummary = findViewById(R.id.advancedsectionsummaryStr);
-
-        // Disks and removable media are one merged "storage" card/sheet
-        View removableRoot = findViewById(R.id.removablestoragesectionl);
-        if (removableRoot != null)
-            removableRoot.setVisibility(View.GONE);
-        TextView storageTitle = findViewById(R.id.storagesectionStr);
-        if (storageTitle != null)
-            storageTitle.setText(R.string.ui_storage);
-
-        bindSectionCard(R.id.card_ui, R.id.userInterfaceSectionStr,
-                R.id.userInterfaceDetails);
-        bindSectionCard(R.id.card_board, R.id.cpusectionStr,
-                R.id.cpusectionDetails);
-        bindSectionCard(R.id.card_storage, R.id.storagesectionStr,
-                R.id.storagesectionDetails, R.id.removableStoragesectionDetails);
-        bindSectionCard(R.id.card_boot, R.id.bootsectionStr,
-                R.id.bootsectionDetails);
-        bindSectionCard(R.id.card_graphics, R.id.graphicssectionStr,
-                R.id.graphicssectionDetails);
-        bindSectionCard(R.id.card_audio, R.id.audiosectionStr,
-                R.id.audiosectionDetails);
-        bindSectionCard(R.id.card_network, R.id.networksectionStr,
-                R.id.networksectionDetails);
-        bindSectionCard(R.id.card_advanced, R.id.advancedSectionStr,
-                R.id.advancedSectionDetails);
-
-        hideSectionDetails(R.id.userInterfaceDetails, R.id.cpusectionDetails,
-                R.id.storagesectionDetails, R.id.removableStoragesectionDetails,
-                R.id.bootsectionDetails, R.id.graphicssectionDetails,
-                R.id.audiosectionDetails, R.id.networksectionDetails,
-                R.id.advancedSectionDetails);
-    }
-
-    private void hideSectionDetails(int... detailIds) {
-        for (int id : detailIds) {
-            View details = findViewById(id);
-            if (details != null)
-                details.setVisibility(View.GONE);
-        }
-    }
-
-    private void bindSectionCard(int cardId, final int titleViewId, final int... detailIds) {
-        View card = findViewById(cardId);
-        if (card == null)
-            return;
-        card.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                openSectionSheet(titleViewId, detailIds);
-            }
-        });
-    }
-
-    private void openSectionSheet(int titleViewId, int... detailIds) {
-        final BottomSheetDialog sheet = new BottomSheetDialog(this);
-        final LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        container.setPadding(pad, pad, pad, pad);
-
-        // Material 3 bottom-sheet drag handle so the sheet does not look like a bare panel.
-        View handle = new View(this);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setShape(GradientDrawable.RECTANGLE);
-        handleBg.setColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                android.graphics.Color.GRAY));
-        handleBg.setCornerRadius(2 * getResources().getDisplayMetrics().density);
-        handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(
-                (int) (36 * getResources().getDisplayMetrics().density),
-                (int) (4 * getResources().getDisplayMetrics().density));
-        handleParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        handleParams.bottomMargin = (int) (12 * getResources().getDisplayMetrics().density);
-        container.addView(handle, handleParams);
-
-        TextView title = new TextView(this);
-        TextView titleSource = findViewById(titleViewId);
-        title.setText(titleSource != null ? titleSource.getText() : "");
-        title.setTextSize(20);
-        title.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        container.addView(title);
-
-        final ArrayList<View> movedViews = new ArrayList<>();
-        final ArrayList<ViewGroup> originalParents = new ArrayList<>();
-        final ArrayList<Integer> originalIndices = new ArrayList<>();
-
-        for (int i = 0; i < detailIds.length; i++) {
-            View details = findViewById(detailIds[i]);
-            if (details == null)
-                continue;
-            if (i > 0 && detailIds.length > 1) {
-                TextView divider = new TextView(this);
-                divider.setText(R.string.ui_removable);
-                divider.setTextSize(15);
-                divider.setPadding(0, (int) (20 * getResources().getDisplayMetrics().density), 0,
-                        (int) (4 * getResources().getDisplayMetrics().density));
-                container.addView(divider);
-            }
-            ViewGroup parent = (ViewGroup) details.getParent();
-            originalParents.add(parent);
-            originalIndices.add(parent.indexOfChild(details));
-            parent.removeView(details);
-            details.setVisibility(View.VISIBLE);
-            container.addView(details);
-            movedViews.add(details);
-        }
-
-        NestedScrollView scroll = new NestedScrollView(this);
-        scroll.addView(container);
-        sheet.setContentView(scroll);
-        sheet.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            public void onDismiss(android.content.DialogInterface dialog) {
-                for (int i = 0; i < movedViews.size(); i++) {
-                    View details = movedViews.get(i);
-                    ViewGroup parent = (ViewGroup) details.getParent();
-                    if (parent != null)
-                        parent.removeView(details);
-                    details.setVisibility(View.GONE);
-                    ViewGroup originalParent = originalParents.get(i);
-                    int index = Math.min(originalIndices.get(i), originalParent.getChildCount());
-                    originalParent.addView(details, index);
-                }
-            }
-        });
-        sheet.show();
-        BottomSheetBehavior<?> behavior = sheet.getBehavior();
-        behavior.setSkipCollapsed(true);
-        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-    }
-
-    private void enableListenersDelayed() {
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                setupMiscOptions();
-                setupNonRemovableDiskListeners();
-                enableRemovableDiskListeners();
-            }
-        }, 500);
-    }
-
-    public void updateUISummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mUISectionSummary.setText("");
-        else {
-            String text = getString(R.string.display) + ": " + (getMachine().getEnableVNC() == 1 ? "VNC" : "SDL");
-            if (getMachine().getEnableVNC() == 1) {
-                text += ", " + getString(R.string.server);
-                text += ": " + NetworkUtils.getVNCAddress(this) + ":" + Config.defaultVNCPort;
-            }
-            if (getMachine().getKeyboard() != null) {
-                text += ", " + getString(R.string.keyboard) + ": " + getMachine().getKeyboard();
-            }
-            if (getMachine().getMouse() != null) {
-                text += ", " + getString(R.string.mouse) + ": " + getMachine().getMouse();
-            }
-            mUISectionSummary.setText(text);
-        }
-    }
-
     private Machine getMachine() {
         return MachineController.getInstance().getMachine();
     }
-
-    public void updateCPUSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mCPUSectionSummary.setText("");
-        else {
-            String text = "Machine Type: " + getMachine().getMachineType()
-                    + ", CPU: " + getMachine().getCpu()
-                    + ", " + getMachine().getCpuNum() + " CPU" + ((getMachine().getCpuNum() > 1) ? "s" : "")
-                    + ", " + getMachine().getMemory() + " MB";
-            if (mEnableMTTCG.isChecked())
-                text = appendOption("Enable MTTCG", text);
-            if (mEnableKVM.isChecked())
-                text = appendOption("Enable KVM", text);
-            if (mDisableACPI.isChecked())
-                text = appendOption("Disable ACPI", text);
-            if (mDisableHPET.isChecked())
-                text = appendOption("Disable HPET", text);
-            if (mDisableTSC.isChecked())
-                text = appendOption("Disable TSC", text);
-            mCPUSectionSummary.setText(text);
-        }
-    }
-
-    public void updateStorageSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mStorageSectionSummary.setText("");
-        else {
-            String text = null;
-            text = appendDriveFilename(getMachine().getHdaImagePath(), text, "HDA", false);
-            text = appendDriveFilename(getMachine().getHdbImagePath(), text, "HDB", false);
-            text = appendDriveFilename(getMachine().getHdcImagePath(), text, "HDC", false);
-            text = appendDriveFilename(getMachine().getHddImagePath(), text, "HDD", false);
-
-            if (Config.enableSharedFolder)
-                text = appendDriveFilename(getMachine().getSharedFolderPath(), text,
-                        getString(R.string.SharedFolder), false);
-
-            if (text == null || text.equals("'"))
-                text = "None";
-            mStorageSectionSummary.setText(text);
-        }
-    }
-
-    public void updateRemovableStorageSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mRemovableStorageSectionSummary.setText("");
-        else {
-            String text = null;
-
-            text = appendDriveFilename(getMachine().getCdImagePath(), text, "CDROM", true);
-            text = appendDriveFilename(getMachine().getFdaImagePath(), text, "FDA", true);
-            text = appendDriveFilename(getMachine().getFdbImagePath(), text, "FDB", true);
-            text = appendDriveFilename(getMachine().getSdImagePath(), text, "SD", true);
-
-
-            if (text == null || text.equals(""))
-                text = "None";
-
-            mRemovableStorageSectionSummary.setText(text);
-        }
-    }
-
-    public void updateBootSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mBootSectionSummary.setText("");
-        else {
-            String text = "Boot from: " + getMachine().getBootDevice();
-            text = appendDriveFilename(getMachine().getKernel(), text, "kernel", false);
-            text = appendDriveFilename(getMachine().getInitRd(), text, "initrd", false);
-            text = appendDriveFilename(getMachine().getAppend(), text, "append", false);
-            mBootSectionSummary.setText(text);
-        }
-    }
-
-    private String appendDriveFilename(String driveFile, String text, String drive, boolean allowEmptyDrive) {
-
-        String file = null;
-        if (driveFile != null) {
-            if ((driveFile.equals("") || driveFile.equals("None")) && allowEmptyDrive) {
-                file = drive + ": Empty";
-            } else if (!driveFile.equals("") && !driveFile.equals("None"))
-                file = drive + ": " + FileUtils.getFilenameFromPath(driveFile);
-        }
-        if (text == null && file != null)
-            text = file;
-        else if (file != null)
-            text += (", " + file);
-        return text;
-    }
-
-    public void updateGraphicsSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mGraphicsSectionSummary.setText("");
-        else {
-            String text = "Video Card: " + getMachine().getVga();
-            mGraphicsSectionSummary.setText(text);
-        }
-    }
-
-    public void updateAudioSummary(boolean clear) {
-        if (clear || getMachine() == null
-                || mMachine.getSelectedItemPosition() < 2)
-            mAudioSectionSummary.setText("");
-        else {
-            String soundCard = getMachine().getSoundCard();
-            String text = getString(R.string.AudioCard) + ": " + (soundCard != null ? soundCard : "None");
-            mAudioSectionSummary.setText(text);
-        }
-    }
-
-    public void updateNetworkSummary(boolean clear) {
-        if (clear || getMachine() == null
-                || mMachine.getSelectedItemPosition() < 2)
-            mNetworkSectionSummary.setText("");
-        else {
-            String netCfg = getMachine().getNetwork();
-            String text = getString(R.string.Network) + ": " + (netCfg != null ? netCfg : "None");
-            if (netCfg != null && !netCfg.equals("None")) {
-                String nicCard = getMachine().getNetworkCard();
-                text += ", " + getString(R.string.NicCard) + ": " + (nicCard != null ? nicCard : "None");
-                text += ", " + getString(R.string.DNSServer) + ": " + mDNS.getText();
-                String hostFWD = getMachine().getHostFwd();
-                if (hostFWD != null && !hostFWD.equals(""))
-                    text += ", " + getString(R.string.HostForward) + ": " + hostFWD;
-            }
-            mNetworkSectionSummary.setText(text);
-        }
-    }
-
-    public void updateAdvancedSummary(boolean clear) {
-        if (clear || getMachine() == null || mMachine.getSelectedItemPosition() < 2)
-            mAdvancedSectionSummary.setText("");
-        else {
-            String text = "";
-            if (getMachine().getExtraParams() != null
-                    && !getMachine().getExtraParams().equals(""))
-                text = getString(R.string.ExtraParams) + ": " + getMachine().getExtraParams();
-            mAdvancedSectionSummary.setText(text);
-        }
-    }
-
-    private String appendOption(String option, String text) {
-
-        if (text == null && option != null)
-            text = option;
-        else if (option != null)
-            text += (", " + option);
-        return text;
-    }
-
-    private void triggerUpdateSpinner(final Spinner spinner) {
-
-        final int position = (int) spinner.getSelectedItemId();
-        spinner.setSelection(0);
-
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                spinner.setSelection(position);
-            }
-        }, 100);
-    }
-
-    private void loadMachine() {
-
-        setUserPressed(false);
-        if (getMachine() == null) {
-            return;
-        }
-        new Handler(Looper.getMainLooper()).post(new Runnable() {
-            public void run() {
-                loadMachineUI();
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        postLoadMachineUI();
-                    }
-                }, 1000);
-                setCPUOptions();
-                getMachine().addObserver(LimboActivity.this);
-            }
-        });
-    }
-
-    private void postLoadMachineUI() {
-
-        // Restore the *persisted* enabled flags. Deriving them from the media path
-        // (getCdImagePath() != null) meant a drive that was checked but has no
-        // media - e.g. a CD-ROM with no ISO - was silently unchecked again on
-        // every reload. The flag and the medium are independent by design.
-        mFDAenable.setChecked(getMachine().isEnableFDA());
-        mFDBenable.setChecked(getMachine().isEnableFDB());
-        mCDenable.setChecked(getMachine().isEnableCDROM());
-        mSDenable.setChecked(getMachine().isEnableSD());
-
-        changeStatus(MachineController.getInstance().getCurrStatus());
-        if (getMachine().getPaused() == 1) {
-            enableNonRemovableDeviceOptions(false);
-            enableRemovableDeviceOptions(false);
-        } else {
-            enableNonRemovableDeviceOptions(true);
-            enableRemovableDeviceOptions(true);
-        }
-        setUserPressed(true);
-        machineLoaded = false;
-        mMachine.setEnabled(!MachineController.getInstance().isRunning());
-    }
-
-    private void loadMachineUI() {
-        populateMachineType(getMachine().getMachineType());
-        populateCPUs(getMachine().getCpu());
-        populateNetDevices(getMachine().getNetworkCard());
-        // Firmware and VGA lists depend on the guest architecture.  Rebuild them
-        // every time a machine is loaded/created so an AArch64 machine can never
-        // inherit the x86 (built-in BIOS / OVMF) firmware dropdown.
-        populateFirmware();
-        populateVGA();
-        SpinnerAdapter.setDiskAdapterValue(mCPUNum, getMachine().getCpuNum() + "");
-        SpinnerAdapter.setDiskAdapterValue(mRamSize, getMachine().getMemory() + "");
-        seMachineDriveValue(FileType.KERNEL, getMachine().getKernel());
-        seMachineDriveValue(FileType.INITRD, getMachine().getInitRd());
-        if (getMachine().getAppend() != null)
-            mAppend.setText(getMachine().getAppend());
-        else
-            mAppend.setText("");
-
-        if (getMachine().getHostFwd() != null)
-            mHOSTFWD.setText(getMachine().getHostFwd());
-        else
-            mHOSTFWD.setText("");
-
-        if (getMachine().getExtraParams() != null)
-            mExtraParams.setText(getMachine().getExtraParams());
-        else
-            mExtraParams.setText("");
-
-        // CDROM
-        seMachineDriveValue(FileType.CDROM, getMachine().getCdImagePath());
-
-        // Floppy
-        seMachineDriveValue(FileType.FDA, getMachine().getFdaImagePath());
-        seMachineDriveValue(FileType.FDB, getMachine().getFdbImagePath());
-
-        // SD Card
-        seMachineDriveValue(FileType.SD, getMachine().getSdImagePath());
-
-        // HDD
-        seMachineDriveValue(FileType.HDA, getMachine().getHdaImagePath());
-        seMachineDriveValue(FileType.HDB, getMachine().getHdbImagePath());
-        seMachineDriveValue(FileType.HDC, getMachine().getHdcImagePath());
-        seMachineDriveValue(FileType.HDD, getMachine().getHddImagePath());
-
-        //sharedfolder
-        seMachineDriveValue(FileType.SHARED_DIR, getMachine().getSharedFolderPath());
-
-        // Advance
-        SpinnerAdapter.setDiskAdapterValue(mBootDevices, getMachine().getBootDevice());
-        syncFirmwareSelection();
-        SpinnerAdapter.setDiskAdapterValue(mNetConfig, getMachine().getNetwork());
-        SpinnerAdapter.setDiskAdapterValue(mVGAConfig, getMachine().getVga());
-        SpinnerAdapter.setDiskAdapterValue(mSoundCard, getMachine().getSoundCard());
-        SpinnerAdapter.setDiskAdapterValue(mUI, getMachine().getEnableVNC() == 1 ? "VNC" : "SDL");
-        SpinnerAdapter.setDiskAdapterValue(mMouse, fixMouseValue(getMachine().getMouse()));
-        SpinnerAdapter.setDiskAdapterValue(mKeyboard, getMachine().getKeyboard());
-
-        // motherboard settings
-        mDisableACPI.setChecked(getMachine().getDisableAcpi() == 1);
-        mDisableHPET.setChecked(getMachine().getDisableHPET() == 1);
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64)
-            mDisableTSC.setChecked(getMachine().getDisableTSC() == 1);
-        mEnableKVM.setChecked(getMachine().getEnableKVM() == 1);
-        mEnableMTTCG.setChecked(getMachine().getEnableMTTCG() == 1);
-
-        enableNonRemovableDeviceOptions(true);
-        enableRemovableDeviceOptions(!MachineController.getInstance().isRunning());
-
-        if (Config.enableSDLSound) {
-            mSoundCard.setEnabled(getMachine().getEnableVNC() != 1 && getMachine().getPaused() == 0);
-        } else
-            mSoundCard.setEnabled(false);
-
-        mMachine.setEnabled(false);
-    }
-
-    private String fixMouseValue(String mouse) {
-        if (mouse != null) {
-            if (mouse.startsWith("usb-tablet"))
-                mouse += " " + getString(R.string.fixesMouseParen);
-        }
-        return mouse;
-    }
-
-    private synchronized void updateSummary() {
-        updateUISummary(false);
-        updateCPUSummary(false);
-        updateStorageSummary(false);
-        updateRemovableStorageSummary(false);
-        updateGraphicsSummary(false);
-        updateAudioSummary(false);
-        updateNetworkSummary(false);
-        updateBootSummary(false);
-        updateAdvancedSummary(false);
-    }
-
     public void promptMachineName(final Activity activity) {
         // Compose prompt with a Material snackbar for the invalid names. The
         // duplicate name is caught here, before any editor is opened, so a
@@ -2474,18 +561,14 @@ public class LimboActivity extends AppCompatActivity
                             new kotlin.jvm.functions.Function1<String, kotlin.Unit>() {
                                 @Override public kotlin.Unit invoke(String arch) {
                                     machineNameSubmitted = true;
-                                    if (editorActivity) {
-                                        createMachine(newName, arch);
-                                    } else {
-                                        creatingMachine = false;
-                                        launchEditorForNewMachine(newName, arch);
-                                    }
+                                    creatingMachine = false;
+                                    launchEditorForNewMachine(newName, arch);
                                     return kotlin.Unit.INSTANCE;
                                 }
                             },
                             new kotlin.jvm.functions.Function0<kotlin.Unit>() {
                                 @Override public kotlin.Unit invoke() {
-                                    if (creatingMachine && !editorActivity) {
+                                    if (creatingMachine) {
                                         creatingMachine = false;
                                         showHome();
                                     }
@@ -2497,7 +580,7 @@ public class LimboActivity extends AppCompatActivity
                 },
                 new kotlin.jvm.functions.Function0<kotlin.Unit>() {
                     @Override public kotlin.Unit invoke() {
-                        if (creatingMachine && !editorActivity) {
+                        if (creatingMachine) {
                             // The prompt was cancelled without creating anything:
                             // return to the home list.
                             creatingMachine = false;
@@ -2513,10 +596,6 @@ public class LimboActivity extends AppCompatActivity
         // Same lookup createVM uses, so the two can never disagree.
         return MachineController.getInstance().machineNameExists(name);
     }
-
-    /** Remembers which drive asked for a new disk while the SAF folder picker runs. */
-    private FileType pendingDiskFileType;
-
     public void promptImageName(final Activity activity, final FileType fileType) {
         if (LimboSettingsManager.getImagesDir(LimboActivity.this) == null) {
             changeImagesDir();
@@ -2551,8 +630,6 @@ public class LimboActivity extends AppCompatActivity
             }
         });
     }
-
-    /** Shared create-disk implementation, used by both the Compose dialog and any legacy path. */
     private void createDiskFromDialog(final FileType fileType, final int holderId, final String rawName,
                                       final String format, final String sizeText, final String unit) {
         final String name = rawName == null ? "" : rawName.trim();
@@ -2613,7 +690,8 @@ public class LimboActivity extends AppCompatActivity
                     @Override
                     public void run() {
                         if (failure == null) {
-                            updateDrive(fileType, result);
+                            applyPickedFile(fileType, result);
+                            notifyAction(MachineAction.INSERT_FAV, new Object[]{result, fileType});
                         } else {
                             ToastUtils.toastLong(LimboActivity.this,
                                     getString(R.string.disk_create_failed, failure));
@@ -2623,8 +701,6 @@ public class LimboActivity extends AppCompatActivity
             }
         }).start();
     }
-
-    /** qemu-img accepts plain numbers, so 7.5 GB becomes "7.5G" and 20 becomes "20G". */
     private static String formatNumber(double value) {
         if (value == Math.rint(value))
             return String.valueOf((long) value);
@@ -2635,15 +711,6 @@ public class LimboActivity extends AppCompatActivity
         ToastUtils.toastLong(LimboActivity.this, getString(R.string.chooseDirToCreateImage));
         LimboFileManager.browse(LimboActivity.this, FileType.IMAGE_DIR, Config.OPEN_IMAGE_DIR_REQUEST_CODE);
     }
-
-    // The system back key is owned by the OnBackPressedDispatcher: the NavHost
-    // pops Compose pages, page-level BackHandlers run first, and the root
-    // callback in setupBackNavigation() only handles the graph root. Do not
-    // intercept KEYCODE_BACK here: dispatchKeyEvent()/onKeyDown() run before the
-    // dispatcher, and swallowing the key there made back finish the editor (or
-    // move the whole task to the background from Settings) instead of popping
-    // one page.
-
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -2654,7 +721,6 @@ public class LimboActivity extends AppCompatActivity
                 takeVmScreenshot();
         }
     }
-
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -2704,13 +770,11 @@ public class LimboActivity extends AppCompatActivity
             if (file != null) {
                 FileType picked = browseFileType != null
                         ? browseFileType : FileUtils.getFileTypeFromIntent(this, data);
-                updateDrive(picked, file);
-                // The spinner above is the hidden legacy tree; the visible
-                // Compose editor reads the machine draft, so feed it too.
-                applyPickedFile(picked, file);
-                // Show the new medium immediately in the collapsed storage
-                // card instead of waiting for the next onResume.
-                updateSummary();
+                if (picked != null) {
+                    applyPickedFile(picked, file);
+                    if (file != null && !file.trim().isEmpty())
+                        notifyAction(MachineAction.INSERT_FAV, new Object[]{file, picked});
+                }
             }
         } else if (requestCode == Config.OPEN_IMAGE_DIR_REQUEST_CODE || requestCode == Config.OPEN_IMAGE_DIR_ASF_REQUEST_CODE) {
             String imageDir = null;
@@ -2749,7 +813,8 @@ public class LimboActivity extends AppCompatActivity
                 file = FileUtils.getDirPathFromIntent(this, data);
             }
             if (file != null) {
-                updateDrive(browseFileType, file);
+                if (browseFileType != null)
+                    notifyFieldChange(MachineProperty.SHARED_FOLDER, file);
                 LimboSettingsManager.setSharedDir(this, file);
             }
         } else if (requestCode == Config.CREATE_LOG_FILE_REQUEST_CODE) {
@@ -2775,46 +840,6 @@ public class LimboActivity extends AppCompatActivity
                 BIOSImporter.importBIOSFile(this, file);
         }
     }
-
-    private void updateDrive(FileType fileType, String diskValue) {
-        //FIXME: sometimes the array adapters try to set invalid values
-        if (fileType == null || diskValue == null) {
-            return;
-        }
-        Spinner spinner = getSpinner(fileType);
-        if (!diskValue.trim().isEmpty()) {
-            if (SpinnerAdapter.getPositionFromSpinner(spinner, diskValue) < 0) {
-                android.widget.SpinnerAdapter adapter = spinner.getAdapter();
-                if (adapter instanceof ArrayAdapter) {
-                    SpinnerAdapter.addItem(spinner, diskValue);
-                }
-            }
-            notifyAction(MachineAction.INSERT_FAV, new Object[]{diskValue, fileType});
-            seMachineDriveValue(fileType, diskValue);
-        }
-        int res = spinner.getSelectedItemPosition();
-        if (res == 1) {
-            spinner.setSelection(0);
-        }
-    }
-
-    private ArrayAdapter getAdapter(FileType fileType) {
-        Spinner spinner = getSpinner(fileType);
-        return (ArrayAdapter) spinner.getAdapter();
-    }
-
-    private Spinner getSpinner(FileType fileType) {
-        if (diskMapping.containsKey(fileType))
-            return diskMapping.get(fileType).spinner;
-        return null;
-    }
-
-    private MachineProperty getProperty(FileType fileType) {
-        if (diskMapping.containsKey(fileType))
-            return diskMapping.get(fileType).colName;
-        return null;
-    }
-
     @Override
     public void onStop() {
         // Leaving the window (the display takes over, or the app goes home) must
@@ -2822,308 +847,92 @@ public class LimboActivity extends AppCompatActivity
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.dismissBusy(this);
         super.onStop();
     }
-
     @Override
     public void onDestroy() {
-        savePendingEditText();
-        persistAdvancedParams();
         MachineController.getInstance().removeOnStatusChangeListener(this);
-        Machine machine = getMachine();
-        if (machine != null) {
-            machine.deleteObserver(LimboActivity.this);
-        }
         setViewListener(null);
         super.onDestroy();
     }
 
-    private void populateRAM() {
-        String[] arraySpinner = new String[4 * 256];
-        arraySpinner[0] = 4 + "";
-        for (int i = 1; i < arraySpinner.length; i++) {
-            arraySpinner[i] = i * 8 + "";
-        }
-        ArrayAdapter<String> ramAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arraySpinner);
-        ramAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mRamSize.setAdapter(ramAdapter);
-        mRamSize.invalidate();
-    }
+    protected synchronized void setDNSServer(String string) {
 
-    private void populateCPUNum() {
-        String[] arraySpinner = new String[Config.MAX_CPU_NUM];
-        for (int i = 0; i < arraySpinner.length; i++) {
-            arraySpinner[i] = (i + 1) + "";
-        }
-        ArrayAdapter<String> cpuNumAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arraySpinner);
-        cpuNumAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mCPUNum.setAdapter(cpuNumAdapter);
-        mCPUNum.invalidate();
-    }
+        File resolvConf = new File(LimboApplication.getBasefileDir() + "/etc/resolv.conf");
+        FileOutputStream fileStream = null;
+        try {
+            fileStream = new FileOutputStream(resolvConf);
+            String str = "nameserver " + string + "\n\n";
+            byte[] data = str.getBytes();
+            fileStream.write(data);
+        } catch (Exception ex) {
+            Log.e(TAG, "Could not write DNS to file: " + ex);
+        } finally {
+            if (fileStream != null)
+                try {
+                    fileStream.close();
+                } catch (IOException e) {
 
-    /** canonical firmware ids stored in the DB, independent of the UI language */
-    private String[] mFirmwareValues = {"Default", "OVMF x64", "OVMF ia32"};
-
-    private void populateFirmware() {
-        boolean isArm64 = getMachine() != null
-                ? Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64
-                : LimboApplication.arch == Config.Arch.arm64;
-        ArrayList<String> labels = new ArrayList<>();
-        if (isArm64) {
-            // AArch64 has no built-in BIOS; only the ARM64 AAVMF UEFI firmware is valid.
-            mFirmwareValues = new String[]{"AAVMF"};
-            labels.add(getString(R.string.firmware_aavmf));
-        } else {
-            mFirmwareValues = new String[]{"Default", "OVMF x64", "OVMF ia32"};
-            labels.add(getString(R.string.firmware_default));
-            labels.add(getString(R.string.firmware_ovmf_x64));
-            labels.add(getString(R.string.firmware_ovmf_ia32));
-        }
-
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, labels);
-        adapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mFirmware.setAdapter(adapter);
-    }
-
-    private void syncFirmwareSelection() {
-        if (getMachine() == null || mFirmware == null || mFirmware.getAdapter() == null)
-            return;
-        String value = getMachine().getFirmware();
-        int index = 0;
-        for (int i = 0; i < mFirmwareValues.length; i++) {
-            if (mFirmwareValues[i].equals(value)) {
-                index = i;
-                break;
-            }
-        }
-        mFirmware.setSelection(index, false);
-    }
-
-    private void populateBootDevices() {
-        ArrayList<String> bootDevicesList = new ArrayList<>();
-        bootDevicesList.add("Default");
-        bootDevicesList.add("CDROM");
-        bootDevicesList.add("Hard Disk");
-        if (Config.enableEmulatedFloppy)
-            bootDevicesList.add("Floppy");
-
-        String[] arraySpinner = bootDevicesList.toArray(new String[0]);
-
-        ArrayAdapter<String> bootDevAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arraySpinner);
-        bootDevAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mBootDevices.setAdapter(bootDevAdapter);
-        mBootDevices.invalidate();
-    }
-
-    private void populateNet() {
-        String[] arraySpinner = {"None", "User", "TAP"};
-        ArrayAdapter<String> netAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arraySpinner);
-        netAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mNetConfig.setAdapter(netAdapter);
-        mNetConfig.invalidate();
-    }
-
-    private void populateVGA() {
-        ArrayList<String> arrList = ArchDefinitions.getVGAValues(this);
-        ArrayAdapter<String> vgaAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        vgaAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mVGAConfig.setAdapter(vgaAdapter);
-        mVGAConfig.invalidate();
-    }
-
-    private void populateKeyboardLayout() {
-        ArrayList<String> arrList = ArchDefinitions.getKeyboardValues(this);
-        ArrayAdapter<String> keyboardAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        keyboardAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mKeyboard.setAdapter(keyboardAdapter);
-        mKeyboard.invalidate();
-        //TODO: for now we use only English keyboard, add more layouts
-        mKeyboard.setSelection(0);
-    }
-
-    private void populateMouse() {
-        ArrayList<String> arrList = ArchDefinitions.getMouseValues(this);
-        ArrayAdapter<String> mouseAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        mouseAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mMouse.setAdapter(mouseAdapter);
-        mMouse.invalidate();
-    }
-
-    private void populateSoundcardConfig() {
-        ArrayList<String> soundCards = new ArrayList<>();
-        soundCards.add("None");
-        soundCards.addAll(ArchDefinitions.getSoundcards(this));
-        ArrayAdapter<String> sndAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, soundCards);
-        sndAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mSoundCard.setAdapter(sndAdapter);
-        mSoundCard.invalidate();
-    }
-
-    private void populateNetDevices(String nic) {
-        ArrayList<String> networkCards = ArchDefinitions.getNetworkDevices(this);
-        ArrayAdapter<String> nicCfgAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, networkCards);
-        nicCfgAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mNetworkCard.setAdapter(nicCfgAdapter);
-        mNetworkCard.invalidate();
-
-        int pos = nicCfgAdapter.getPosition(nic);
-        if (pos >= 0) {
-            mNetworkCard.setSelection(pos);
-        }
-    }
-
-    private void populateMachines(final String machineValue) {
-        Thread thread = new Thread(new Runnable() {
-            public void run() {
-                final ArrayList<String> machinesList = ArchDefinitions.getMachineValues(LimboActivity.this);
-                ArrayList<String> machinesDB = MachineController.getInstance().getStoredMachines();
-                machinesList.addAll(machinesDB);
-                new Handler(Looper.getMainLooper()).post(new Runnable() {
-                    public void run() {
-                        ArrayAdapter<String> machineAdapter = new ArrayAdapter<>(LimboActivity.this, R.layout.custom_spinner_item, machinesList);
-                        machineAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-                        mMachine.setAdapter(machineAdapter);
-                        mMachine.invalidate();
-                        if (machineValue != null)
-                            SpinnerAdapter.setDiskAdapterValue(mMachine, machineValue);
-                    }
-                });
-            }
-        });
-        thread.setPriority(Thread.MIN_PRIORITY);
-        thread.start();
-    }
-
-    private void seMachineDriveValue(FileType fileType, final String diskValue) {
-        Spinner spinner = getSpinner(fileType);
-        if (spinner != null)
-            SpinnerAdapter.setDiskAdapterValue(spinner, diskValue);
-    }
-
-    private void populateCPUs(String cpu) {
-        ArrayList<String> arrList = ArchDefinitions.getCpuValues(this);
-        ArrayAdapter<String> cpuAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        cpuAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mCPU.setAdapter(cpuAdapter);
-        mCPU.invalidate();
-        int pos = cpuAdapter.getPosition(cpu);
-        if (pos >= 0) {
-            mCPU.setSelection(pos);
-        }
-    }
-
-    private void populateMachineType(String machineType) {
-        ArrayList<String> arrList = ArchDefinitions.getMachineTypeValues(this);
-
-        ArrayAdapter<String> machineTypeAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        machineTypeAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mMachineType.setAdapter(machineTypeAdapter);
-
-        mMachineType.invalidate();
-        int pos = machineTypeAdapter.getPosition(machineType);
-        mMachineType.setSelection(Math.max(pos, 0));
-
-    }
-
-    private void populateUI() {
-        ArrayList<String> arrList = ArchDefinitions.getUIValues();
-        ArrayAdapter<String> uiAdapter = new ArrayAdapter<>(this, R.layout.custom_spinner_item, arrList);
-        uiAdapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-        mUI.setAdapter(uiAdapter);
-        mUI.invalidate();
-    }
-
-    public void populateDiskAdapter(final Spinner spinner, final FileType fileType, final boolean createOption) {
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                ArrayList<String> oldHDs = MachineFilePaths.getRecentFilePaths(fileType);
-                final ArrayList<String> arraySpinner = new ArrayList<>();
-                arraySpinner.add("None");
-                if (createOption)
-                    arraySpinner.add("New");
-                arraySpinner.add(getString(R.string.open));
-                final int index = arraySpinner.size();
-                if (oldHDs != null) {
-                    for (String file : oldHDs) {
-                        if (file != null) {
-                            arraySpinner.add(file);
-                        }
-                    }
+                    e.printStackTrace();
                 }
-                new Handler(Looper.getMainLooper()).post(new Runnable() {
-                    public void run() {
-                        SpinnerAdapter adapter = new SpinnerAdapter(LimboActivity.this, R.layout.custom_spinner_item, arraySpinner, index);
-                        adapter.setDropDownViewResource(R.layout.custom_spinner_dropdown_item);
-                        spinner.setAdapter(adapter);
-                        spinner.invalidate();
-                    }
-                });
+        }
+    }
+    private void promptDriveInterface(final MachineProperty machineDriveName) {
+        if (getMachine() == null)
+            return;
+        final java.util.List<String> items = machineDriveName == MachineProperty.CDROM
+                ? java.util.Arrays.asList("ide", "scsi", "virtio")
+                : java.util.Arrays.asList("ide", "scsi", "ahci", "virtio-blk", "virtio-scsi", "nvme");
+        final int current = getMachineInterface(machineDriveName,
+                items.toArray(new String[0]));
+        final int[] holderIdRef = new int[1];
+        holderIdRef[0] = composeShowDialog(new com.xiaoyumi.limbo.compose.LimboDialogContent() {
+            @Override
+            public void Render(androidx.compose.runtime.Composer composer, int changed) {
+                com.xiaoyumi.limbo.compose.ComposeDialogsKt.ChoiceDialog(
+                    machineDriveName + " " + getString(R.string.Interface),
+                    items, current,
+                    new kotlin.jvm.functions.Function1<Integer, kotlin.Unit>() {
+                        @Override public kotlin.Unit invoke(Integer i) {
+                            composeDismissDialog(holderIdRef[0]);
+                            notifyFieldChange(MachineProperty.MEDIA_INTERFACE,
+                                    new Object[]{machineDriveName, items.get(i)});
+                            return kotlin.Unit.INSTANCE;
+                        }
+                    },
+                    new kotlin.jvm.functions.Function0<kotlin.Unit>() {
+                        @Override public kotlin.Unit invoke() {
+                            composeDismissDialog(holderIdRef[0]);
+                            return kotlin.Unit.INSTANCE;
+                        }
+                    }, composer, 0);
             }
         });
-        t.start();
     }
 
-    // ---------------------------------------------------------------- home / editor UI
-
-    private void setupHome() {
-        // The legacy home list no longer exists in the layout: the Compose home
-        // is the only home screen. Only the classic editor widgets stay behind
-        // the Compose editor so their adapters keep working.
-        mScrollLayout = findViewById(R.id.scroll_layout);
-        mMachineRow = findViewById(R.id.machinel);
-        mStatusRow = findViewById(R.id.statusm);
-        mControlsRow = findViewById(R.id.controls_layout);
-        mHomeLayout = null;
-        mHomeList = null;
-        mHomeEmpty = null;
-        mFabNew = null;
-        if (mScrollLayout != null)
-            mScrollLayout.setVisibility(View.GONE);
-        refreshHomeList();
-        com.xiaoyumi.limbo.ui.MaterialDropdownHelper.attachAll(this, mScrollLayout);
-        setupBottomNavigation();
-        if (!editorActivity)
-            setupComposeHome();
+    private int getMachineInterface(MachineProperty machineDriveName, String[] items) {
+        String hdInterfaceStr = null;
+        switch(machineDriveName) {
+            case HDA:
+                hdInterfaceStr = getMachine().getHdaInterface();
+                break;
+            case HDB:
+                hdInterfaceStr = getMachine().getHdbInterface();
+                break;
+            case HDC:
+                hdInterfaceStr = getMachine().getHdcInterface();
+                break;
+            case HDD:
+                hdInterfaceStr = getMachine().getHddInterface();
+                break;
+            case CDROM:
+                hdInterfaceStr = getMachine().getCDInterface();
+                break;
+        }
+        for(int i=0; i<items.length; i++) {
+            if(items[i].equals(hdInterfaceStr))
+                return i;
+        }
+        return 0;
     }
-
-    // ------------------------------------------------------- Jetpack Compose home
-
-    private void setupComposeHome() {
-        mComposeRoot = findViewById(R.id.compose_root);
-        androidx.compose.ui.platform.ComposeView cv = findViewById(R.id.compose_view);
-        if (mComposeRoot == null || cv == null)
-            return;
-        // The legacy home, overview, bottom bar and toolbar are replaced by one
-        // Compose tree; the editor still uses the old window.
-        if (mHomeLayout != null)
-            mHomeLayout.setVisibility(View.GONE);
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mBottomNav != null)
-            mBottomNav.setVisibility(View.GONE);
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null)
-            tb.setVisibility(View.GONE);
-        mScrollLayout.setVisibility(View.GONE);
-        mComposeRoot.setVisibility(View.VISIBLE);
-        composeVisible = true;
-        applyEdgeToEdge(true);
-        com.xiaoyumi.limbo.compose.ComposeNavKt.attachLimboRoot(cv, this);
-    }
-
-    private void applyEdgeToEdge(boolean edge) {
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), !edge);
-        if (!edge)
-            return;
-        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
-        androidx.core.view.WindowInsetsControllerCompat controller =
-                androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        boolean night = (getResources().getConfiguration().uiMode
-                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        controller.setAppearanceLightStatusBars(!night);
-        controller.setAppearanceLightNavigationBars(!night);
-    }
-
     public void composeStartVm(String name) {
         startMachineFromHome(name);
     }
@@ -3159,7 +968,6 @@ public class LimboActivity extends AppCompatActivity
     public final androidx.compose.runtime.MutableState<Integer> editorRevision =
             androidx.compose.runtime.SnapshotStateKt.mutableStateOf(0,
                     androidx.compose.runtime.SnapshotStateKt.structuralEqualityPolicy());
-
     private void bumpEditorRevision() {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
@@ -3167,10 +975,8 @@ public class LimboActivity extends AppCompatActivity
             }
         }, 30);
     }
-
     /** Navigates the single Compose tree to the editor destination. */
     private void openComposeEditor() {
-        setupEditorWindow();
         // Editing must never touch the database: work on a detached copy that is
         // only written by the check button (back discards it).
         MachineController.getInstance().beginDraft();
@@ -3181,29 +987,6 @@ public class LimboActivity extends AppCompatActivity
         }
     }
 
-    /** Hides everything the legacy editor window used to draw. */
-    private void setupEditorWindow() {
-        if (mHomeLayout != null)
-            mHomeLayout.setVisibility(View.GONE);
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mBottomNav != null)
-            mBottomNav.setVisibility(View.GONE);
-        if (mScrollLayout != null)
-            mScrollLayout.setVisibility(View.GONE);
-        if (mMachineRow != null)
-            mMachineRow.setVisibility(View.GONE);
-        if (mStatusRow != null)
-            mStatusRow.setVisibility(View.GONE);
-        if (mControlsRow != null)
-            mControlsRow.setVisibility(View.GONE);
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null)
-            tb.setVisibility(View.GONE);
-        composeEditorVisible = true;
-    }
-
-    /** The qemu command line for whatever the editor currently shows, or null. */
     public String composeExportCommand() {
         return MachineController.getInstance().buildLaunchCommand();
     }
@@ -3219,11 +1002,8 @@ public class LimboActivity extends AppCompatActivity
         browseFileType = type;
         LimboFileManager.browse(this, type, Config.OPEN_IMAGE_FILE_REQUEST_CODE);
     }
-
     public void composeFinishEditor() {
-        // Check button: flush any pending text field into the draft, then write
-        // the whole machine back to the database in one go.
-        savePendingEditText();
+        // Check button: write the whole draft back to the database in one go.
         MachineController.getInstance().commitDraft();
         exitEditor();
     }
@@ -3297,11 +1077,6 @@ public class LimboActivity extends AppCompatActivity
             }
         });
     }
-
-    /** Text waiting to be written when the "save as" document picker returns. */
-    private static String pendingLogSave;
-
-    /** Writes the pending log text into the document the user picked. */
     private void writePendingLogTo(int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null || data.getData() == null || pendingLogSave == null) {
             pendingLogSave = null;
@@ -3319,10 +1094,6 @@ public class LimboActivity extends AppCompatActivity
         }
         pendingLogSave = null;
     }
-
-    private int nextComposeDialogId = 0;
-
-    /** Shows a Compose dialog attached to this window; returns a handle to dismiss it. */
     public int composeShowDialog(com.xiaoyumi.limbo.compose.LimboDialogContent content) {
         final android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
         final int holderId = android.view.View.generateViewId();
@@ -3354,27 +1125,10 @@ public class LimboActivity extends AppCompatActivity
         // Let the dialog play its close animation before the holder goes away.
         com.xiaoyumi.limbo.compose.ComposeDialogsKt.dismissDialogHolder(this, holderId);
     }
-
     private void showComposeSettings() {
         composeSettingsVisible = true;
-        if (mComposeRoot != null) {
-            mComposeRoot.setVisibility(View.VISIBLE);
-            composeVisible = true;
-        }
-        if (mHomeLayout != null)
-            mHomeLayout.setVisibility(View.GONE);
-        if (mScrollLayout != null)
-            mScrollLayout.setVisibility(View.GONE);
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mBottomNav != null)
-            mBottomNav.setVisibility(View.GONE);
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null)
-            tb.setVisibility(View.GONE);
         applyEdgeToEdge(true);
         if (rootNavController == null || currentRoute() == null) {
-            // the NavHost is not composed yet: navigate as soon as it binds
             pendingComposeSettings = true;
         } else if (!ROUTE_SETTINGS.equals(currentRoute())) {
             rootNavController.navigate(ROUTE_SETTINGS);
@@ -3400,9 +1154,6 @@ public class LimboActivity extends AppCompatActivity
         if (rootNavController != null)
             rootNavController.popBackStack();
     }
-
-    // --------------------------------------------------------- root navigation
-
     public void bindRootNavController(androidx.navigation.NavController controller) {
         rootNavController = controller;
         if (pendingComposeSettings) {
@@ -3417,7 +1168,6 @@ public class LimboActivity extends AppCompatActivity
                 controller.navigate(ROUTE_EDITOR);
         }
     }
-
     /** Called by the NavHost whenever the visible destination changes. */
     public void onRootRouteChanged(String route) {
         boolean wasEditor = composeEditorVisible;
@@ -3427,19 +1177,14 @@ public class LimboActivity extends AppCompatActivity
         composeSettingsVisible = route != null && route.startsWith(ROUTE_SETTINGS);
         composeEditorVisible = ROUTE_EDITOR.equals(route);
         if (wasEditor && !composeEditorVisible && !ROUTE_HOME.equals(route)) {
-            // Only an editor that ends up back on home was popped by the graph: drop
-            // the draft, never write it. Any other destination keeps the draft alive.
             editorOpening = false;
             if (!editorExiting)
                 MachineController.getInstance().discardDraft();
         }
         updateRootBackCallback();
-        boolean homeChromeMissing = mBottomNav != null && mBottomNav.getVisibility() != View.VISIBLE;
-        if (ROUTE_HOME.equals(route) && previous != null && !ROUTE_HOME.equals(previous)
-                && homeChromeMissing) {
-            // The graph was popped by the system back key rather than by a page
-            // button: put back the home chrome the other page had switched off.
-            showHome();
+        if (ROUTE_HOME.equals(route) && previous != null && !ROUTE_HOME.equals(previous)) {
+            editMode = false;
+            composeSettingsVisible = false;
         }
     }
 
@@ -3492,8 +1237,6 @@ public class LimboActivity extends AppCompatActivity
         setDNSServer(dns);
         LimboSettingsManager.setDNSServer(this, dns);
     }
-
-    /** App language: "system" / "zh" / "en". Rebuilds the activity so every view adopts it. */
     public void composeSetLanguage(String value) {
         if (!value.equals(LimboSettingsManager.getLanguage(this))) {
             LimboSettingsManager.setLanguage(this, value);
@@ -3534,7 +1277,6 @@ public class LimboActivity extends AppCompatActivity
         return type == FileType.CDROM || type == FileType.FDA
                 || type == FileType.FDB || type == FileType.SD;
     }
-
     /** A picked file must land in the same draft the Compose editor renders. */
     private void applyPickedFile(FileType type, String file) {
         if (type == null || file == null)
@@ -3545,6 +1287,10 @@ public class LimboActivity extends AppCompatActivity
         }
         if (type == FileType.INITRD) {
             composeFieldChange(MachineProperty.INITRD, file);
+            return;
+        }
+        if (type == FileType.SHARED_DIR) {
+            composeFieldChange(MachineProperty.SHARED_FOLDER, file);
             return;
         }
         MachineProperty property = composePropertyFor(type);
@@ -3623,7 +1369,6 @@ public class LimboActivity extends AppCompatActivity
     public void composePromptDriveInterface(MachineProperty property) {
         promptDriveInterface(property);
     }
-
     public void composeSetDiskController(String value) {
         notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDA, value});
         notifyFieldChange(MachineProperty.MEDIA_INTERFACE, new Object[]{MachineProperty.HDB, value});
@@ -3682,7 +1427,6 @@ public class LimboActivity extends AppCompatActivity
     public boolean composeRunningCdEnabled() {
         return isCdRomEnabled();
     }
-
     /**
      * Runs one entry of the running-machine sheet. The sheet itself is Compose;
      * the actual work stays in the methods the legacy bottom sheet used.
@@ -3718,229 +1462,8 @@ public class LimboActivity extends AppCompatActivity
             showOtherRemovableDeviceDialog();
         }
     }
-
-    // ------------------------------------------------------- bottom nav / overview
-
-    private void setupBottomNavigation() {
-        // The overview tab lives in Compose now; the legacy bottom bar is gone.
-        mPerfLayout = null;
-        mBottomNav = null;
-        if (mBottomNav == null)
-            return;
-        mBottomNav.setOnItemSelectedListener(new com.google.android.material.navigation.NavigationBarView.OnItemSelectedListener() {
-            @Override
-            public boolean onNavigationItemSelected(@androidx.annotation.NonNull MenuItem item) {
-                if (syncingNavSelection)
-                    return true;
-                int id = item.getItemId();
-                if (id == R.id.nav_home) {
-                    showHomeTab();
-                    return true;
-                }
-                if (id == R.id.nav_performance) {
-                    showPerformanceTab();
-                    return true;
-                }
-                return false;
-            }
-        });
-        com.google.android.material.button.MaterialButton stop = findViewById(R.id.perf_stop_btn);
-        if (stop != null)
-            stop.setOnClickListener(new OnClickListener() {
-                public void onClick(View v) {
-                    if (MachineController.getInstance().isRunning())
-                        promptStopVMWithProgress();
-                }
-            });
-        selectNavItem(R.id.nav_home);
-        showHomeTab();
-    }
-
-    private void selectNavItem(int itemId) {
-        if (mBottomNav == null)
-            return;
-        syncingNavSelection = true;
-        mBottomNav.setSelectedItemId(itemId);
-        syncingNavSelection = false;
-    }
-
-    private void showHomeTab() {
-        perfMode = false;
-        stopPerformanceUpdates();
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mHomeLayout != null) {
-            mHomeLayout.setVisibility(View.VISIBLE);
-            if (mScrollLayout != null)
-                mScrollLayout.setVisibility(View.GONE);
-            refreshHomeList();
-        }
-        if (getSupportActionBar() != null)
-            getSupportActionBar().setTitle(R.string.app_name);
-        if (mBottomNav != null)
-            mBottomNav.setVisibility(View.VISIBLE);
-        selectNavItem(R.id.nav_home);
-    }
-
-    private void showPerformanceTab() {
-        if (!homeMode) {
-            // the editor and the create page have no overview tab
-            selectNavItem(R.id.nav_home);
-            return;
-        }
-        perfMode = true;
-        if (mHomeLayout != null)
-            mHomeLayout.setVisibility(View.GONE);
-        if (mScrollLayout != null)
-            mScrollLayout.setVisibility(View.GONE);
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.VISIBLE);
-        if (getSupportActionBar() != null)
-            getSupportActionBar().setTitle(R.string.tab_performance);
-        selectNavItem(R.id.nav_performance);
-        startPerformanceUpdates();
-    }
-
-    private void startPerformanceUpdates() {
-        stopPerformanceUpdates();
-        perfTick = new Runnable() {
-            public void run() {
-                refreshPerformance();
-                perfHandler.postDelayed(this, 2000);
-            }
-        };
-        perfHandler.post(perfTick);
-    }
-
-    private void stopPerformanceUpdates() {
-        if (perfTick != null) {
-            perfHandler.removeCallbacks(perfTick);
-            perfTick = null;
-        }
-    }
-
-    /** Reads the live figures on every call; nothing here is hard coded. */
-    private void refreshPerformance() {
-        if (!perfMode || mPerfLayout == null)
-            return;
-
-        long storageTotal = 0, storageFree = 0;
-        try {
-            StatFs statFs = new StatFs(Environment.getExternalStorageDirectory().getAbsolutePath());
-            storageTotal = statFs.getTotalBytes();
-            storageFree = statFs.getAvailableBytes();
-        } catch (Throwable t) {
-            Log.w(TAG, "Could not read storage stats", t);
-        }
-        bindUsage(R.id.perf_storage_ring, R.id.perf_storage_percent, R.id.perf_storage_total,
-                R.id.perf_storage_used, R.id.perf_storage_free,
-                storageTotal, Math.max(0, storageTotal - storageFree), storageFree);
-
-        long memTotal = 0, memFree = 0;
-        try {
-            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-            am.getMemoryInfo(mi);
-            memTotal = mi.totalMem;
-            memFree = mi.availMem;
-        } catch (Throwable t) {
-            Log.w(TAG, "Could not read memory stats", t);
-        }
-        bindUsage(R.id.perf_memory_ring, R.id.perf_memory_percent, R.id.perf_memory_total,
-                R.id.perf_memory_used, R.id.perf_memory_free,
-                memTotal, Math.max(0, memTotal - memFree), memFree);
-
-        TextView version = findViewById(R.id.perf_qemu_version);
-        if (version != null) {
-            String v = LimboApplication.getQemuVersionString();
-            version.setText(v == null || v.trim().isEmpty() ? "—" : v.trim());
-        }
-        TextView arch = findViewById(R.id.perf_qemu_arch);
-        if (arch != null)
-            arch.setText(LimboApplication.arch == null ? getString(R.string.perf_not_running)
-                    : String.valueOf(LimboApplication.arch));
-
-        MachineController controller = MachineController.getInstance();
-        TextView status = findViewById(R.id.perf_qemu_status);
-        if (status != null)
-            status.setText(getString(statusTextRes(controller.getCurrStatus())));
-
-        boolean running = controller.isRunning();
-        com.google.android.material.button.MaterialButton stop = findViewById(R.id.perf_stop_btn);
-        if (stop != null)
-            stop.setVisibility(running ? View.VISIBLE : View.GONE);
-
-        TextView port = findViewById(R.id.perf_vnc_port);
-        if (port != null)
-            port.setText(String.valueOf(5900 + Config.defaultVNCPort));
-
-        Machine machine = controller.getMachine();
-        boolean vncRunning = running && machine != null && machine.getEnableVNC() == 1;
-        View addrRow = findViewById(R.id.perf_vnc_address_row);
-        if (addrRow != null)
-            addrRow.setVisibility(vncRunning ? View.VISIBLE : View.GONE);
-        TextView address = findViewById(R.id.perf_vnc_address);
-        if (address != null && vncRunning)
-            address.setText(com.xiaoyumi.limbo.network.NetworkUtils.getVNCAddress(this));
-    }
-
-    private void bindUsage(int ringId, int percentId, int totalId, int usedId, int freeId,
-                           long total, long used, long free) {
-        int pct = total > 0 ? (int) Math.round(used * 100.0 / total) : 0;
-        com.google.android.material.progressindicator.CircularProgressIndicator ring = findViewById(ringId);
-        if (ring != null) {
-            ring.setMax(100);
-            ring.setProgressCompat(pct, true);
-        }
-        TextView percent = findViewById(percentId);
-        if (percent != null)
-            percent.setText(pct + "%");
-        TextView totalView = findViewById(totalId);
-        if (totalView != null)
-            totalView.setText(formatBytes(total));
-        TextView usedView = findViewById(usedId);
-        if (usedView != null)
-            usedView.setText(formatBytes(used));
-        TextView freeView = findViewById(freeId);
-        if (freeView != null)
-            freeView.setText(formatBytes(free));
-    }
-
-    private String formatBytes(long bytes) {
-        double gb = bytes / 1024.0 / 1024.0 / 1024.0;
-        if (gb >= 1)
-            return String.format(Locale.US, "%.1f GB", gb);
-        double mb = bytes / 1024.0 / 1024.0;
-        return String.format(Locale.US, "%.1f MB", mb);
-    }
-
-    private int statusTextRes(MachineController.MachineStatus status) {
-        if (status == null)
-            return R.string.perf_not_running;
-        switch (status) {
-            case Running:
-                return R.string.Running;
-            case Paused:
-            case Saving:
-            case SaveCompleted:
-                return R.string.Paused;
-            case Stopped:
-            case Ready:
-                return R.string.Stopped;
-            default:
-                return R.string.perf_not_running;
-        }
-    }
-
     private void showHome() {
-        homeMode = true;
         composeSettingsVisible = false;
-        navigateHomeRoute();
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null) {
-            tb.setNavigationIcon(R.drawable.ic_limbo);
-            tb.setNavigationOnClickListener(null);
-        }
         editMode = false;
         pendingStartMachine = null;
         creatingMachine = false;
@@ -3949,45 +1472,8 @@ public class LimboActivity extends AppCompatActivity
             notifyAction(MachineAction.LOAD_VM, savedRunningMachine);
             savedRunningMachine = null;
         }
-        if (mComposeRoot != null) {
-            mComposeRoot.setVisibility(View.VISIBLE);
-            composeVisible = true;
-            applyEdgeToEdge(true);
-            if (mHomeLayout != null)
-                mHomeLayout.setVisibility(View.GONE);
-            if (mScrollLayout != null)
-                mScrollLayout.setVisibility(View.GONE);
-            if (mBottomNav != null)
-                mBottomNav.setVisibility(View.GONE);
-            Toolbar composeToolbar2 = findViewById(R.id.toolbar);
-            if (composeToolbar2 != null)
-                composeToolbar2.setVisibility(View.GONE);
-            refreshHomeList();
-        } else if (mHomeLayout != null) {
-            mHomeLayout.setVisibility(View.VISIBLE);
-            mScrollLayout.setVisibility(View.GONE);
-            refreshHomeList();
-        }
-        if (mMachineRow != null) {
-            mMachineRow.setVisibility(View.VISIBLE);
-            mStatusRow.setVisibility(View.VISIBLE);
-            mControlsRow.setVisibility(View.VISIBLE);
-        }
-        if (getSupportActionBar() != null)
-            getSupportActionBar().setTitle(R.string.app_name);
-        // leaving the editor always lands on the home tab, never on the overview
-        perfMode = false;
-        stopPerformanceUpdates();
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mBottomNav != null) {
-            mBottomNav.setVisibility(View.VISIBLE);
-            selectNavItem(R.id.nav_home);
-        }
-        invalidateOptionsMenu();
+        navigateHomeRoute();
     }
-
-    private boolean editorExiting;
 
     private void exitEditor() {
         // Any exit that did not go through composeFinishEditor() discards the draft.
@@ -3996,12 +1482,6 @@ public class LimboActivity extends AppCompatActivity
         editorExiting = false;
         composeEditorVisible = false;
         editorOpening = false;
-        savePendingEditText();
-        if (editorActivity) {
-            finish();
-            return;
-        }
-        // Editing inside the main window: go straight back to the Compose home.
         showHome();
     }
 
@@ -4011,8 +1491,6 @@ public class LimboActivity extends AppCompatActivity
             String runningName = controller.getMachineName();
             if (runningName != null && runningName.equals(name)) {
                 ToastUtils.toastLong(this, getString(R.string.stopVmBeforeEdit));
-                if (editorActivity)
-                    finish();
                 return;
             }
             savedRunningMachine = runningName;
@@ -4020,10 +1498,6 @@ public class LimboActivity extends AppCompatActivity
         } else {
             savedRunningMachine = null;
         }
-        // LOAD_VM is dispatched on a worker thread, so MachineLoaded can arrive before
-        // showEditor() has set editMode. The editor destination is declared up front so
-        // the load always opens the draft, but the Compose page is still attached from
-        // showEditor() only, never against a machine that has not been loaded yet.
         editorOpening = true;
         notifyAction(MachineAction.LOAD_VM, name);
         showEditor();
@@ -4037,462 +1511,11 @@ public class LimboActivity extends AppCompatActivity
         showEditor();
         createMachine(name, pendingNewArch);
     }
-
     private void showEditor() {
-        homeMode = false;
         composeSettingsVisible = false;
         editMode = true;
-        Toolbar tb = findViewById(R.id.toolbar);
-        if (tb != null) {
-            tb.setNavigationIcon(R.drawable.ic_arrow_back);
-            tb.setNavigationOnClickListener(new OnClickListener() {
-                public void onClick(View v) {
-                    exitEditor();
-                }
-            });
-        }
         pendingStartMachine = null;
-        perfMode = false;
-        stopPerformanceUpdates();
-        if (mComposeRoot != null) {
-            mComposeRoot.setVisibility(View.VISIBLE);
-            composeVisible = true;
-            applyEdgeToEdge(true);
-        }
-        Toolbar composeToolbar = findViewById(R.id.toolbar);
-        if (composeToolbar != null)
-            composeToolbar.setVisibility(View.VISIBLE);
-        if (mPerfLayout != null)
-            mPerfLayout.setVisibility(View.GONE);
-        if (mBottomNav != null)
-            mBottomNav.setVisibility(View.GONE);
-        if (mHomeLayout != null) {
-            mHomeLayout.setVisibility(View.GONE);
-            mScrollLayout.setVisibility(View.VISIBLE);
-        }
-        // the editor is a per-machine settings page: no machine picker, no runtime controls
-        if (mMachineRow != null) {
-            mMachineRow.setVisibility(View.GONE);
-            mStatusRow.setVisibility(View.GONE);
-            mControlsRow.setVisibility(View.GONE);
-        }
-        if (getSupportActionBar() != null) {
-            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setDisplayShowHomeEnabled(true);
-            String name = getMachine() != null ? getMachine().getName() : null;
-            getSupportActionBar().setTitle(name != null ? name : getString(R.string.edit_machine));
-        }
-        invalidateOptionsMenu();
         openComposeEditor();
-    }
-
-    private void refreshHomeList() {
-        if (mHomeList == null)
-            return;
-        if (mHomeEmpty == null)
-            return;
-        mHomeList.removeAllViews();
-        ArrayList<String> names = MachineController.getInstance().getStoredMachines();
-        String runningName = MachineController.getInstance().isRunning()
-                ? MachineController.getInstance().getMachineName() : null;
-        mHomeEmpty.setVisibility(names.isEmpty() ? View.VISIBLE : View.GONE);
-        float density = getResources().getDisplayMetrics().density;
-        for (final String name : names) {
-            Machine machine = MachineController.getInstance().getMachineByName(name);
-            com.google.android.material.card.MaterialCardView card =
-                    new com.google.android.material.card.MaterialCardView(this);
-            card.setRadius(20 * density);
-            card.setCardElevation(1 * density);
-            card.setStrokeWidth((int) (1 * density));
-            card.setStrokeColor(com.google.android.material.color.MaterialColors.getColor(
-                    this, com.google.android.material.R.attr.colorOutlineVariant,
-                    android.graphics.Color.LTGRAY));
-            card.setCardBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
-                    this, com.google.android.material.R.attr.colorSurfaceContainer,
-                    android.graphics.Color.WHITE));
-            card.setClickable(true);
-            card.setFocusable(true);
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            int pad = (int) (20 * density);
-            row.setPadding(pad, pad, pad, pad);
-
-            TextView title = new TextView(this);
-            title.setText(name);
-            title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge);
-            title.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                    this, com.google.android.material.R.attr.colorOnSurface,
-                    android.graphics.Color.BLACK));
-            row.addView(title);
-
-            TextView subtitle = new TextView(this);
-            String detail = getString(R.string.home_tap_to_start);
-            if (runningName != null && runningName.equals(name))
-                detail = getString(R.string.runningVm) + " · " + getString(R.string.home_tap_to_start);
-            if (machine != null && machine.getHdaImagePath() != null
-                    && !machine.getHdaImagePath().trim().isEmpty()) {
-                detail = detail + " · " + machine.getHdaImagePath();
-            }
-            subtitle.setText(detail);
-            subtitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
-            subtitle.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                    this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                    android.graphics.Color.GRAY));
-            subtitle.setSingleLine(true);
-            subtitle.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            subParams.topMargin = (int) (6 * density);
-            row.addView(subtitle, subParams);
-
-            card.addView(row);
-            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            cardParams.bottomMargin = (int) (12 * density);
-            mHomeList.addView(card, cardParams);
-
-            if (runningName != null && !runningName.equals(name))
-                card.setAlpha(0.45f);
-            card.setOnClickListener(new OnClickListener() {
-                public void onClick(View view) {
-                    startMachineFromHome(name);
-                }
-            });
-            card.setOnLongClickListener(new View.OnLongClickListener() {
-                public boolean onLongClick(View view) {
-                    MachineController controller = MachineController.getInstance();
-                    String runningName = controller.isRunning() ? controller.getMachineName() : null;
-                    if (runningName != null && runningName.equals(name))
-                        showRunningMachineMenu(name);
-                    else
-                        showMachineMenu(name);
-                    return true;
-                }
-            });
-        }
-    }
-
-    private void showMachineMenu(final String name) {
-        final com.google.android.material.bottomsheet.BottomSheetDialog sheet =
-                new com.google.android.material.bottomsheet.BottomSheetDialog(this,
-                        R.style.Theme_Limbo_BottomSheet);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (24 * getResources().getDisplayMetrics().density);
-        container.setPadding(pad, pad, pad, pad);
-
-        TextView title = new TextView(this);
-        title.setText(name);
-        title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall);
-        title.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
-        container.addView(title);
-
-        LinearLayout editRow = new LinearLayout(this);
-        editRow.setOrientation(LinearLayout.HORIZONTAL);
-        editRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        editRow.setPadding(0, pad, 0, pad);
-        android.util.TypedValue tv = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
-        editRow.setBackgroundResource(tv.resourceId);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_settings);
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(
-                com.google.android.material.color.MaterialColors.getColor(
-                        this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                        android.graphics.Color.GRAY)));
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-                (int) (24 * getResources().getDisplayMetrics().density),
-                (int) (24 * getResources().getDisplayMetrics().density));
-        iconParams.rightMargin = pad;
-        editRow.addView(icon, iconParams);
-        TextView editText = new TextView(this);
-        editText.setText(R.string.edit_machine);
-        editText.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
-        editText.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
-        editRow.addView(editText, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        container.addView(editRow);
-
-        LinearLayout deleteRow = new LinearLayout(this);
-        deleteRow.setOrientation(LinearLayout.HORIZONTAL);
-        deleteRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        deleteRow.setPadding(0, pad / 2, 0, pad / 2);
-        android.util.TypedValue tvDelete = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tvDelete, true);
-        deleteRow.setBackgroundResource(tvDelete.resourceId);
-
-        ImageView deleteIcon = new ImageView(this);
-        deleteIcon.setImageResource(R.drawable.ic_delete);
-        int dangerColor = com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorError, android.graphics.Color.RED);
-        deleteIcon.setImageTintList(android.content.res.ColorStateList.valueOf(dangerColor));
-        LinearLayout.LayoutParams deleteIconParams = new LinearLayout.LayoutParams(
-                (int) (24 * getResources().getDisplayMetrics().density),
-                (int) (24 * getResources().getDisplayMetrics().density));
-        deleteIconParams.rightMargin = pad;
-        deleteRow.addView(deleteIcon, deleteIconParams);
-
-        TextView deleteText = new TextView(this);
-        deleteText.setText(R.string.DeleteMachine);
-        deleteText.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
-        deleteText.setTextColor(dangerColor);
-        deleteRow.addView(deleteText, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        container.addView(deleteRow);
-
-        deleteRow.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                sheet.dismiss();
-                confirmDeleteMachine(name);
-            }
-        });
-
-        editRow.setOnClickListener(new OnClickListener() {
-            public void onClick(View view) {
-                sheet.dismiss();
-                editMachine(name);
-            }
-        });
-
-        sheet.setContentView(container);
-        sheet.show();
-        com.google.android.material.bottomsheet.BottomSheetBehavior<?> behavior = sheet.getBehavior();
-        behavior.setSkipCollapsed(true);
-        behavior.setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
-    }
-
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density);
-    }
-
-    private TextView runningMenuSection(String text) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
-        view.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorPrimary, android.graphics.Color.BLACK));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(20);
-        params.bottomMargin = dp(4);
-        view.setLayoutParams(params);
-        return view;
-    }
-
-    private LinearLayout runningMenuRow(int iconRes, String title, String subtitle,
-                                        View.OnClickListener listener) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
-        android.util.TypedValue tv = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
-        row.setBackgroundResource(tv.resourceId);
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(
-                com.google.android.material.color.MaterialColors.getColor(
-                        this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                        android.graphics.Color.GRAY)));
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(24), dp(24));
-        iconParams.rightMargin = dp(20);
-        row.addView(icon, iconParams);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView titleView = new TextView(this);
-        titleView.setText(title);
-        titleView.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
-        titleView.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
-        texts.addView(titleView);
-        if (subtitle != null && !subtitle.isEmpty()) {
-            TextView subView = new TextView(this);
-            subView.setText(subtitle);
-            subView.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-            subView.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                    this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                    android.graphics.Color.GRAY));
-            subView.setSingleLine(true);
-            subView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            subParams.topMargin = dp(2);
-            texts.addView(subView, subParams);
-        }
-        row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        if (listener != null)
-            row.setOnClickListener(listener);
-        return row;
-    }
-
-    private boolean isLightColor(int color) {
-        double luminance = (0.2126 * android.graphics.Color.red(color)
-                + 0.7152 * android.graphics.Color.green(color)
-                + 0.0722 * android.graphics.Color.blue(color)) / 255.0;
-        return luminance > 0.62;
-    }
-
-    private com.google.android.material.button.MaterialButton runningMenuIconButton(int iconRes,
-                                                                                    String description) {
-        // Filled M3 icon button. The fill and the glyph are picked from the
-        // actual palette luminance, so a light primary (night theme) still
-        // yields a visible dark glyph instead of white-on-white.
-        com.google.android.material.button.MaterialButton button =
-                new com.google.android.material.button.MaterialButton(this);
-        button.setIconResource(iconRes);
-        button.setIconGravity(com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START);
-        button.setText("");
-        button.setContentDescription(description);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding(0, 0, 0, 0);
-        button.setInsetTop(0);
-        button.setInsetBottom(0);
-        button.setCornerRadius(dp(24));
-        int primary = com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorPrimary, android.graphics.Color.BLUE);
-        int onPrimary = com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnPrimary, android.graphics.Color.WHITE);
-        int glyph = isLightColor(primary) ? android.graphics.Color.BLACK : onPrimary;
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary));
-        button.setIconTint(android.content.res.ColorStateList.valueOf(glyph));
-        button.setStrokeWidth(0);
-        button.setRippleColor(android.content.res.ColorStateList.valueOf(onPrimary));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
-        params.leftMargin = dp(12);
-        button.setLayoutParams(params);
-        return button;
-    }
-
-    private void showRunningMachineMenu(final String name) {
-        final com.google.android.material.bottomsheet.BottomSheetDialog sheet =
-                new com.google.android.material.bottomsheet.BottomSheetDialog(this,
-                        R.style.Theme_Limbo_BottomSheet);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(24), dp(8), dp(24), dp(32));
-
-        TextView title = new TextView(this);
-        title.setText(name);
-        title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall);
-        title.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
-        container.addView(title);
-
-        TextView state = new TextView(this);
-        state.setText(getString(R.string.runningVm));
-        state.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        state.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorPrimary, android.graphics.Color.BLACK));
-        container.addView(state);
-
-        container.addView(runningMenuSection(getString(R.string.run_menu_manage)));
-        LinearLayout connect = runningMenuRow(R.drawable.ic_screen,
-                getString(R.string.run_menu_connect), getString(R.string.run_menu_connect_desc),
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        connectToRunningMachine(name);
-                    }
-                });
-        container.addView(connect);
-
-        container.addView(runningMenuSection(getString(R.string.run_menu_options)));
-        container.addView(runningMenuRow(R.drawable.ic_shutdown,
-                getString(R.string.run_menu_power), getString(R.string.run_menu_power_desc),
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        showRunningPowerDialog();
-                    }
-                }));
-        container.addView(runningMenuRow(R.drawable.ic_screen,
-                getString(R.string.run_menu_screenshot), getString(R.string.run_menu_screenshot_desc),
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        takeVmScreenshot();
-                    }
-                }));
-        container.addView(runningMenuRow(R.drawable.ic_terminal,
-                getString(R.string.run_menu_console), getString(R.string.run_menu_console_desc),
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        if (!LimboSettingsManager.getEnableQmp(LimboActivity.this)) {
-                            ToastUtils.toastShort(LimboActivity.this, getString(R.string.run_menu_qmp_required));
-                            return;
-                        }
-                        com.xiaoyumi.limbo.compose.ComposeMonitorHost.show(LimboActivity.this);
-                    }
-                }));
-        container.addView(runningMenuRow(R.drawable.ic_pause,
-                getString(R.string.run_menu_pause), null,
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        LimboActivityCommon.promptPause(LimboActivity.this, viewListener);
-                    }
-                }));
-
-        container.addView(runningMenuSection(getString(R.string.run_menu_media)));
-        Machine runningMachine = MachineController.getInstance().getMachine();
-        boolean cdEnabled = runningMachine != null
-                && (runningMachine.isEnableCDROM()
-                || (runningMachine.getCdImagePath() != null
-                && !runningMachine.getCdImagePath().trim().isEmpty()));
-        LinearLayout cdRow = runningMenuRow(R.drawable.ic_cdrom,
-                getString(R.string.run_menu_cdrom),
-                cdEnabled ? currentCdRomLabel() : getString(R.string.run_menu_cdrom_disabled),
-                cdEnabled ? new OnClickListener() {
-                    public void onClick(View v) {
-                        pickRemovableMedia("cd0", true);
-                    }
-                } : null);
-        if (cdEnabled) {
-            com.google.android.material.button.MaterialButton eject =
-                    runningMenuIconButton(R.drawable.ic_eject, getString(R.string.run_menu_eject));
-            eject.setOnClickListener(new OnClickListener() {
-                public void onClick(View v) {
-                    ejectRemovableDevice("cd0", true);
-                }
-            });
-            cdRow.addView(eject);
-        } else {
-            cdRow.setAlpha(0.45f);
-        }
-        container.addView(cdRow);
-        if (cdRow.getChildCount() > 1 && cdRow.getChildAt(1) instanceof LinearLayout) {
-            LinearLayout texts = (LinearLayout) cdRow.getChildAt(1);
-            if (texts.getChildCount() > 1 && texts.getChildAt(1) instanceof TextView)
-                cdRomSubtitleView = (TextView) texts.getChildAt(1);
-        }
-
-        container.addView(runningMenuRow(R.drawable.ic_drives,
-                getString(R.string.run_menu_other_devices), null,
-                new OnClickListener() {
-                    public void onClick(View v) {
-                        sheet.dismiss();
-                        showOtherRemovableDeviceDialog();
-                    }
-                }));
-
-        sheet.setContentView(container);
-        sheet.show();
-        com.google.android.material.bottomsheet.BottomSheetBehavior<?> behavior = sheet.getBehavior();
-        behavior.setSkipCollapsed(true);
-        behavior.setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
-    }
-
-    private void refreshCdRomSubtitle() {
-        if (cdRomSubtitleView != null)
-            cdRomSubtitleView.setText(currentCdRomLabel());
     }
 
     private boolean isCdRomEnabled() {
@@ -4528,37 +1551,6 @@ public class LimboActivity extends AppCompatActivity
         sdl.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(sdl);
     }
-
-    private void showRunningPowerDialog() {
-        final java.util.List<String> items = java.util.Arrays.asList(
-                getString(R.string.ShutdownVM), getString(R.string.ResetVM));
-        final int[] holderIdRef = new int[1];
-        holderIdRef[0] = composeShowDialog(new com.xiaoyumi.limbo.compose.LimboDialogContent() {
-            @Override
-            public void Render(androidx.compose.runtime.Composer composer, int changed) {
-                com.xiaoyumi.limbo.compose.ComposeDialogsKt.ChoiceDialog(
-                    getString(R.string.run_menu_power), items, -1,
-                    new kotlin.jvm.functions.Function1<Integer, kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke(Integer which) {
-                            composeDismissDialog(holderIdRef[0]);
-                            if (which == 0)
-                                LimboActivityCommon.promptStopVM(LimboActivity.this, viewListener);
-                            else
-                                LimboActivityCommon.resetVM(LimboActivity.this, viewListener);
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    },
-                    new kotlin.jvm.functions.Function0<kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke() {
-                            composeDismissDialog(holderIdRef[0]);
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    }, composer, 0);
-            }
-        });
-    }
-
-
     private void takeVmScreenshot() {
         if (!LimboSettingsManager.getEnableQmp(this)) {
             ToastUtils.toastShort(this, getString(R.string.run_menu_qmp_required));
@@ -4820,8 +1812,7 @@ public class LimboActivity extends AppCompatActivity
                         if (message == null) {
                             ToastUtils.toastShort(LimboActivity.this,
                                     getString(R.string.run_menu_device_changed));
-                            refreshCdRomSubtitle();
-                            refreshHomeList();
+
                         } else if (readFailed) {
                             ToastUtils.toastLong(LimboActivity.this,
                                     getString(R.string.run_menu_import_media_failed));
@@ -4910,8 +1901,7 @@ public class LimboActivity extends AppCompatActivity
                             ToastUtils.toastShort(LimboActivity.this,
                                     getString(R.string.run_menu_device_ejected));
                             updateRemovablePathForDevice(device, "");
-                            refreshCdRomSubtitle();
-                            refreshHomeList();
+
                         } else {
                             ToastUtils.toastLong(LimboActivity.this,
                                     getString(R.string.run_menu_device_eject_failed, message));
@@ -4948,7 +1938,6 @@ public class LimboActivity extends AppCompatActivity
                     }
                 });
     }
-
     private void confirmDeleteMachine(final String name) {
         if (MachineController.getInstance().isRunning()) {
             String runningName = MachineController.getInstance().getMachineName();
@@ -4972,9 +1961,6 @@ public class LimboActivity extends AppCompatActivity
                             Machine machine = MachineController.getInstance().getMachineByName(name);
                             if (machine != null)
                                 notifyAction(MachineAction.DELETE_VM, machine);
-                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                                public void run() { refreshHomeList(); }
-                            }, 300);
                             return kotlin.Unit.INSTANCE;
                         }
                     },
@@ -5053,6 +2039,14 @@ public class LimboActivity extends AppCompatActivity
         pendingNewArch = arch;
         beginEditorForNewMachine(name);
     }
+    private void promptDeleteMachine() {
+        Machine machine = getMachine();
+        if (machine == null) {
+            ToastUtils.toastShort(this, getString(R.string.NoMachineSelected));
+            return;
+        }
+        confirmDeleteMachine(machine.getName());
+    }
 
     private void startMachineFromHome(final String name) {
         // The display can be closed while the VM keeps running in :qemu, so the
@@ -5103,15 +2097,6 @@ public class LimboActivity extends AppCompatActivity
         thread.setPriority(Thread.MIN_PRIORITY);
         thread.start();
     }
-
-    // No onBackPressed() override on purpose: with a legacy target the framework
-    // delivers the system back key to ComponentActivity, which hands it to the
-    // OnBackPressedDispatcher. Overriding it here bypassed the dispatcher, so the
-    // NavHost callback and every Compose BackHandler were never consulted and a
-    // back press looked like the task was being destroyed.
-
-    private androidx.activity.OnBackPressedCallback rootBackCallback;
-
     /**
      * Layered exactly like a plain Compose app: the NavHost pops its own pages,
      * page level BackHandlers (editor, sheets) run before it, and this callback
@@ -5122,14 +2107,10 @@ public class LimboActivity extends AppCompatActivity
         rootBackCallback = new androidx.activity.OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                // Fallbacks only: normally this callback is disabled on any page
-                // deeper than the graph root.
                 if (composeSettingsVisible) {
                     composeCloseSettings();
                 } else if (composeEditorVisible) {
                     exitEditor();
-                } else if (perfMode) {
-                    showHomeTab();
                 } else {
                     moveTaskToBack(true);
                 }
@@ -5138,14 +2119,12 @@ public class LimboActivity extends AppCompatActivity
         getOnBackPressedDispatcher().addCallback(this, rootBackCallback);
     }
 
-    /** Enables the root callback only while the graph is showing its start page. */
     private void updateRootBackCallback() {
         if (rootBackCallback == null)
             return;
         String route = currentRoute();
         rootBackCallback.setEnabled(route == null || ROUTE_HOME.equals(route));
     }
-
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -5153,183 +2132,13 @@ public class LimboActivity extends AppCompatActivity
         com.xiaoyumi.limbo.compose.LimboThemeState.INSTANCE.onConfigurationChanged(this);
         if (composeVisible)
             refreshStatusBarAppearance();
-        invalidateOptionsMenu();
     }
-
-    @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.clear();
-        if (homeMode) {
-            menu.add(0, HELP, 0, R.string.help).setIcon(R.drawable.ic_help);
-            menu.add(0, INSTALL, 0, R.string.InstallRoms).setIcon(R.drawable.ic_install);
-            if (!MachineController.getInstance().isRunning()) {
-                menu.add(0, CREATE, 0, R.string.CreateMachine).setIcon(R.drawable.ic_machinetype);
-                menu.add(0, DELETE, 0, R.string.DeleteMachine).setIcon(R.drawable.ic_delete);
-                menu.add(0, EXPORT, 0, R.string.ExportMachines).setIcon(R.drawable.ic_exportvms);
-                menu.add(0, IMPORT, 0, R.string.ImportMachines).setIcon(R.drawable.ic_importvms);
-            }
-            menu.add(0, IMPORT_BIOS_FILE, 0, R.string.ImportBIOSFile).setIcon(R.drawable.ic_importvms);
-            menu.add(0, SETTINGS, 0, R.string.Settings).setIcon(R.drawable.ic_settings);
-            menu.add(0, TOOLS, 0, R.string.advancedTools).setIcon(R.drawable.ic_advanced);
-            menu.add(0, VIEWLOG, 0, R.string.ViewLog).setIcon(android.R.drawable.ic_menu_view);
-            menu.add(0, CHANGELOG, 0, R.string.Changelog).setIcon(android.R.drawable.ic_menu_help);
-            menu.add(0, LICENSE, 0, R.string.License).setIcon(android.R.drawable.ic_menu_help);
-            menu.add(0, QUIT, 0, R.string.Exit).setIcon(android.R.drawable.ic_lock_power_off);
-            for (int i = 0; i < 2; i++)
-                menu.getItem(i).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-            tintMenuIcons(menu);
-            return true;
-        }
-        if (editMode) {
-            menu.add(0, DONE, 0, R.string.done).setIcon(R.drawable.ic_check)
-                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-            return true;
-        }
-        menu.add(0, HELP, 0, R.string.help).setIcon(R.drawable.ic_help);
-        menu.add(0, INSTALL, 0, R.string.InstallRoms).setIcon(R.drawable.ic_install);
-        if(!MachineController.getInstance().isRunning()) {
-            menu.add(0, CREATE, 0, R.string.CreateMachine).setIcon(R.drawable.ic_machinetype);
-            menu.add(0, DELETE, 0, R.string.DeleteMachine).setIcon(R.drawable.ic_delete);
-            menu.add(0, EXPORT, 0, R.string.ExportMachines).setIcon(R.drawable.ic_exportvms);
-            menu.add(0, IMPORT, 0, R.string.ImportMachines).setIcon(R.drawable.ic_importvms);
-        }
-        menu.add(0, IMPORT_BIOS_FILE, 0, R.string.ImportBIOSFile).setIcon(R.drawable.ic_importvms);
-        menu.add(0, SETTINGS, 0, R.string.Settings).setIcon(R.drawable.ic_settings);
-        menu.add(0, TOOLS, 0, R.string.advancedTools).setIcon(R.drawable.ic_advanced);
-        menu.add(0, VIEWLOG, 0, R.string.ViewLog).setIcon(android.R.drawable.ic_menu_view);
-        menu.add(0, HELP, 0, R.string.help).setIcon(R.drawable.ic_help);
-        menu.add(0, CHANGELOG, 0, R.string.Changelog).setIcon(android.R.drawable.ic_menu_help);
-        menu.add(0, LICENSE, 0, R.string.License).setIcon(android.R.drawable.ic_menu_help);
-        menu.add(0, QUIT, 0, R.string.Exit).setIcon(android.R.drawable.ic_lock_power_off);
-
-        for (int i = 0; i < 2; i++) {
-            menu.getItem(i).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        }
-        // The menu icons are vectors filled with @color/limbo_icon (a dark grey), which is
-        // unreadable on the colorPrimary toolbar. Tint every item with colorOnPrimary so the
-        // glyphs follow the bar instead of staying grey.
-        tintMenuIcons(menu);
-        return true;
-    }
-
-    private void tintMenuIcons(Menu menu) {
-        int toolbarIconColor = com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnPrimary, android.graphics.Color.WHITE);
-        for (int i = 0; i < menu.size(); i++) {
-            android.graphics.drawable.Drawable icon = menu.getItem(i).getIcon();
-            if (icon != null) {
-                android.graphics.drawable.Drawable tinted =
-                        androidx.core.graphics.drawable.DrawableCompat.wrap(icon.mutate());
-                androidx.core.graphics.drawable.DrawableCompat.setTint(tinted, toolbarIconColor);
-                menu.getItem(i).setIcon(tinted);
-            }
-        }
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-
-        super.onOptionsItemSelected(item);
-        if (item.getItemId() == DONE || item.getItemId() == android.R.id.home) {
-            if (!homeMode) {
-                exitEditor();
-            }
-            return true;
-        }
-        if (item.getItemId() == INSTALL) {
-            Installer.installFiles(this, true);
-        } else if (item.getItemId() == DELETE) {
-            promptDeleteMachine();
-        } else if (item.getItemId() == CREATE) {
-            if (homeMode) {
-                creatingMachine = true;
-                machineNameSubmitted = false;
-            }
-            promptMachineName(this);
-        } else if (item.getItemId() == SETTINGS) {
-            showSettings();
-        } else if (item.getItemId() == TOOLS) {
-            LimboActivityCommon.goToURL(this, Config.toolsLink);
-        } else if (item.getItemId() == EXPORT) {
-            MachineExporter.promptExport(this);
-        } else if (item.getItemId() == IMPORT) {
-            MachineImporter.promptImportMachines(this);
-        } else if (item.getItemId() == IMPORT_BIOS_FILE) {
-            BIOSImporter.promptImportBIOSFile(this);
-        } else if (item.getItemId() == HELP) {
-            Help.showHelp(this);
-        } else if (item.getItemId() == VIEWLOG) {
-            Logger.viewLimboLog(LimboActivity.this);
-        } else if (item.getItemId() == CHANGELOG) {
-            LimboActivityCommon.showChangelog(LimboActivity.this);
-        } else if (item.getItemId() == LICENSE) {
-            promptLicense();
-        } else if (item.getItemId() == QUIT) {
-            exit();
-        }
-        return true;
-    }
-
-    private void showSettings() {
-        Intent i = new Intent(this, LimboSettingsManager.class);
-        startActivity(i);
-    }
-
-    public void promptDeleteMachine() {
-        if (getMachine() == null) {
-            ToastUtils.toastShort(this, getString(R.string.NoMachineSelected));
-            return;
-        }
-        final String name = getMachine().getName();
-        final int[] holderIdRef = new int[1];
-        holderIdRef[0] = composeShowDialog(new com.xiaoyumi.limbo.compose.LimboDialogContent() {
-            @Override
-            public void Render(androidx.compose.runtime.Composer composer, int changed) {
-                com.xiaoyumi.limbo.compose.ComposeDialogsKt.ConfirmDialog(
-                    getString(R.string.DeleteVM) + ": " + name,
-                    getString(R.string.deleteVMWarning),
-                    getString(android.R.string.yes),
-                    getString(android.R.string.no),
-                    new kotlin.jvm.functions.Function0<kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke() {
-                            composeDismissDialog(holderIdRef[0]);
-                            onDeleteMachine();
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    },
-                    new kotlin.jvm.functions.Function0<kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke() {
-                            composeDismissDialog(holderIdRef[0]);
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    }, composer, 0);
-            }
-        });
-    }
-
-
 
     public void onPause() {
         MachineController.stopCrashWatchdog();
-        stopPerformanceUpdates();
         com.xiaoyumi.limbo.compose.ComposeMonitorHost.dismissActive();
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.dismissBusy(this);
-        View currentView = getCurrentFocus();
-        if (currentView instanceof EditText) {
-            currentView.setFocusable(false);
-        }
-        persistAdvancedParams();
         super.onPause();
-    }
-
-    /** the advanced field is only dispatched on a focus change, so make sure it is stored on the way out */
-    private void persistAdvancedParams() {
-        if (getMachine() == null || mExtraParams == null)
-            return;
-        String value = mExtraParams.getText().toString();
-        String stored = getMachine().getExtraParams();
-        if (!value.equals(stored == null ? "" : stored))
-            notifyFieldChange(MachineProperty.EXTRA_PARAMS, value);
     }
 
     public void onResume() {
@@ -5338,53 +2147,13 @@ public class LimboActivity extends AppCompatActivity
         if (MachineController.consumePendingCrash())
             showQemuCrashDialog();
         com.xiaoyumi.limbo.compose.ComposeDialogHost.INSTANCE.dismissBusy(this);
-        if (homeMode && mHomeList != null)
-            refreshHomeList();
-        if (perfMode)
-            startPerformanceUpdates();
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
-                updateValues();
-                if(libLoaded)
+                if (libLoaded)
                     notifyAction(MachineAction.IGNORE_BREAKPOINT_INVALIDATION, LimboSettingsManager.getIgnoreBreakpointInvalidation(LimboActivity.this));
             }
         }, 1000);
-
-    }
-
-    private void updateValues() {
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        changeStatus(MachineController.getInstance().getCurrStatus());
-                        updateRemovableDiskValues();
-                        updateSummary();
-                    }
-                });
-            }
-        });
-        t.start();
-    }
-
-    private void updateRemovableDiskValues() {
-        if (getMachine() != null) {
-            disableRemovableDiskListeners();
-            updateDrive(FileType.CDROM, getMachine().getCdImagePath());
-            updateDrive(FileType.FDA, getMachine().getFdaImagePath());
-            updateDrive(FileType.FDB, getMachine().getFdbImagePath());
-            updateDrive(FileType.SD, getMachine().getSdImagePath());
-            enableRemovableDiskListeners();
-        }
-    }
-
-    public boolean isLandscapeOrientation(Activity activity) {
-        Display display = activity.getWindowManager().getDefaultDisplay();
-        Point screenSize = new Point();
-        display.getSize(screenSize);
-        return screenSize.x >= screenSize.y;
     }
 
     @Override
@@ -5402,7 +2171,7 @@ public class LimboActivity extends AppCompatActivity
                 LimboActivityCommon.promptPausedVM(this, viewListener);
                 break;
             default:
-                changeStatus(status);
+                break;
         }
     }
 
@@ -5415,8 +2184,6 @@ public class LimboActivity extends AppCompatActivity
             case MachineCreateFailed: {
                 String message = o instanceof Integer ? getString((int) o)
                         : o instanceof String ? (String) o : null;
-                // Leave the editor the failed create may have opened and tell the
-                // user with the Compose snackbar instead of a toast.
                 creatingMachine = false;
                 machineNameSubmitted = false;
                 if (composeEditorVisible && getMachine() == null)
@@ -5430,8 +2197,6 @@ public class LimboActivity extends AppCompatActivity
                 machineCreated();
                 break;
             case MachineLoaded:
-                if (!editorActivity && !homeMode)
-                    break;
                 if ((editMode || composeEditorVisible || editorOpening) && !editorExiting
                         && !MachineController.getInstance().isDraftActive()
                         && !MachineController.getInstance().isRunning()) {
@@ -5447,9 +2212,6 @@ public class LimboActivity extends AppCompatActivity
                 } else {
                     editorOpening = false;
                 }
-                loadMachine();
-                if (editMode && getSupportActionBar() != null && getMachine() != null)
-                    getSupportActionBar().setTitle(getMachine().getName());
                 if (pendingStartMachine != null
                         && getMachine() != null
                         && pendingStartMachine.equals(getMachine().getName())) {
@@ -5462,68 +2224,17 @@ public class LimboActivity extends AppCompatActivity
                 }
                 break;
             case MachineContinued:
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        invalidateOptionsMenu();
-                        changeStatus(MachineController.getInstance().getCurrStatus());
-                    }
-                }, 1000);
                 break;
             case MachinesImported:
                 onMachinesImported((ArrayList<Machine>) o);
                 break;
+            default:
+                break;
         }
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                updateSummary();
-            }
-        });
     }
-
 
     private void onMachinesImported(ArrayList<Machine> machines) {
-        populateAttributesUI();
-        setupMiscOptions();
-        setupNonRemovableDiskListeners();
-        enableRemovableDiskListeners();
-        updateFavAdapters();
         LimboActivityCommon.promptMachinesImported(this, machines);
-    }
-
-    private void updateFavAdapters() {
-        mHDA.getAdapter().getCount();
-        mHDB.getAdapter().getCount();
-        mHDC.getAdapter().getCount();
-        mHDD.getAdapter().getCount();
-        mCD.getAdapter().getCount();
-        mFDA.getAdapter().getCount();
-        mFDB.getAdapter().getCount();
-        mSD.getAdapter().getCount();
-        mKernel.getAdapter().getCount();
-        mInitrd.getAdapter().getCount();
-    }
-
-    @Override
-    public void update(Observable observable, final Object o) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                Object [] params = (Object[] ) o;
-                if (params[0] instanceof MachineProperty) {
-                    MachineProperty property = (MachineProperty) params[0];
-                    if (property == MachineProperty.UI) {
-                        if (getMachine().getEnableVNC() != 1)
-                            mSoundCard.setEnabled(true);
-                        else
-                            mSoundCard.setEnabled(true);
-                    }
-                }
-                updateSummary();
-            }
-        });
-
     }
 
     public void notifyFieldChange(MachineProperty property, Object value) {
@@ -5535,18 +2246,6 @@ public class LimboActivity extends AppCompatActivity
     public void notifyAction(MachineAction action, Object value) {
         if (viewListener != null)
             viewListener.onAction(action, value);
-    }
-
-    static class DiskInfo {
-        public CheckBox enableCheckBox;
-        public Spinner spinner;
-        public MachineProperty colName;
-
-        public DiskInfo(Spinner spinner, CheckBox enableCheckbox, MachineProperty dbColName) {
-            this.spinner = spinner;
-            this.enableCheckBox = enableCheckbox;
-            this.colName = dbColName;
-        }
     }
 
 }

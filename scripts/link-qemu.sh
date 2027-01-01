@@ -73,4 +73,17 @@ mv "$OUTL/libqemuutil-r.a" "$OUTL/libqemuutil.a"
   -lepoxy -lvirglrenderer \
   "$LIMBO_ROOT/prebuilt/qemu-deps-static/lib/libslirp.a" -lz \
   -lm -ldl -llog -landroid -latomic
+
+# Fail the build if libfdt (or the QEMU main stub) failed to make it into the
+# shared library: an undefined fdt_create only crashes at runtime on device.
+if ! "$TOOL/llvm-readelf" -Ws "$OUTL/libqemu-system-$TGT.so" \
+    | awk '$7 != "UND" && $8 ~ /^fdt_create/ { found=1 } END { exit !found }'; then
+  echo "ERROR: $TGT: fdt_create is not defined (libfdt was not linked)" >&2
+  exit 1
+fi
+if "$TOOL/llvm-readelf" -Ws "$OUTL/libqemu-system-$TGT.so" | awk '$7 == "UND" && $8 ~ /^(fdt_|qemu_main)/ { print }' | grep -q .; then
+  echo "ERROR: $TGT: unresolved fdt_/qemu_main symbols" >&2
+  "$TOOL/llvm-readelf" -Ws "$OUTL/libqemu-system-$TGT.so" | awk '$7 == "UND" && $8 ~ /^(fdt_|qemu_main)/ { print $8 }' >&2
+  exit 1
+fi
 echo "OK $TGT: $OUTL/libqemu-system-$TGT.so"

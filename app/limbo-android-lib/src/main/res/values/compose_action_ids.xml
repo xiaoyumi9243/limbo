@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stable action ids used by the Compose SDL toolbar (replaces R.menu.sdlactivitymenu). -->
+    <item name="itemKeyboard" type="id" />
+    <item name="itemMouse" type="id" />
+    <item name="itemDrives" type="id" />
+    <item name="itemDisplay" type="id" />
+    <item name="itemVolume" type="id" />
+    <item name="itemHideToolbar" type="id" />
+    <item name="itemKeyboardMapper" type="id" />
+    <item name="itemSendText" type="id" />
+    <item name="itemSaveState" type="id" />
+    <item name="itemDisplaySource" type="id" />
+    <item name="itemSnapshots" type="id" />
+    <item name="itemReset" type="id" />
+    <item name="itemShutdown" type="id" />
+    <item name="itemDisconnet" type="id" />
+    <item name="itemViewLog" type="id" />
+    <item name="itemHelp" type="id" />
+</resources>
