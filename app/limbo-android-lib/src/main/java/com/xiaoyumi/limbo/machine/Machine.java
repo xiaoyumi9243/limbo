@@ -670,6 +670,10 @@ public class Machine extends Observable {
     }
 
     void setFirmware(String firmware) {
+        if (Config.Arch.fromMachineArch(arch) == Config.Arch.arm64) {
+            // AArch64 has no built-in BIOS; only the matching AAVMF UEFI is valid.
+            firmware = "AAVMF";
+        }
         if (this.firmware == null || !this.firmware.equals(firmware)) {
             this.firmware = firmware;
             setChanged();

@@ -525,8 +525,16 @@ public class LimboActivity extends AppCompatActivity
             public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
                 if (getMachine() == null)
                     return;
-                if (position >= 0 && position < mFirmwareValues.length)
-                    notifyFieldChange(MachineProperty.FIRMWARE, mFirmwareValues[position]);
+                if (position < 0 || position >= mFirmwareValues.length)
+                    return;
+                String value = mFirmwareValues[position];
+                if (Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64
+                        && !"AAVMF".equals(value)) {
+                    // AArch64 has no built-in BIOS; undo any stale spinner event.
+                    syncFirmwareSelection();
+                    return;
+                }
+                notifyFieldChange(MachineProperty.FIRMWARE, value);
             }
 
             public void onNothingSelected(AdapterView<?> parentView) {
@@ -2344,6 +2352,11 @@ public class LimboActivity extends AppCompatActivity
         populateMachineType(getMachine().getMachineType());
         populateCPUs(getMachine().getCpu());
         populateNetDevices(getMachine().getNetworkCard());
+        // Firmware and VGA lists depend on the guest architecture.  Rebuild them
+        // every time a machine is loaded/created so an AArch64 machine can never
+        // inherit the x86 (built-in BIOS / OVMF) firmware dropdown.
+        populateFirmware();
+        populateVGA();
         SpinnerAdapter.setDiskAdapterValue(mCPUNum, getMachine().getCpuNum() + "");
         SpinnerAdapter.setDiskAdapterValue(mRamSize, getMachine().getMemory() + "");
         seMachineDriveValue(FileType.KERNEL, getMachine().getKernel());
@@ -2851,7 +2864,8 @@ public class LimboActivity extends AppCompatActivity
 
     private void populateFirmware() {
         boolean isArm64 = getMachine() != null
-                && Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64;
+                ? Config.Arch.fromMachineArch(getMachine().getArch()) == Config.Arch.arm64
+                : LimboApplication.arch == Config.Arch.arm64;
         ArrayList<String> labels = new ArrayList<>();
         if (isArm64) {
             // AArch64 has no built-in BIOS; only the ARM64 AAVMF UEFI firmware is valid.

@@ -33,6 +33,14 @@ PY
 STUBS=""
 if [ -f "libstubs_arm.a" ]; then STUBS="libstubs_arm.a"; fi
 
+# QEMU 11 ui/sdl2.c assigns the qemu_main function pointer declared in
+# include/qemu-main.h and defined in system/main.c.  Limbo calls qemu_init()
+# directly from JNI and never needs main(), so provide the variable alone.
+cat > "$OUTL/limbo-qemu-main-stub.c" <<'STUB'
+int (*qemu_main)(void);
+STUB
+"$CC" -c -fPIC -D__LIMBO__ "$OUTL/limbo-qemu-main-stub.c" -o "$OUTL/limbo-qemu-main-stub.o"
+
 REDIR="--redefine-sym open=android_open \
 --redefine-sym fopen=android_fopen \
 --redefine-sym close=android_close \
@@ -58,6 +66,7 @@ mv "$OUTL/libqemuutil-r.a" "$OUTL/libqemuutil.a"
 "$CC" -shared -o "$OUTL/libqemu-system-$TGT.so" \
   -Wl,-soname,libqemu-system-$TGT.so -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now \
   -Wl,--whole-archive "$OUTL/libqemu-big.a" -Wl,--no-whole-archive \
+  "$OUTL/limbo-qemu-main-stub.o" \
   -Wl,--start-group "$OUTL/libqemuutil.a" $STUBS subprojects/dtc/libfdt/libfdt.a -Wl,--end-group \
   -L"$COMPAT" -Wl,--no-as-needed -lcompat-limbo -lcompat-musl -Wl,--as-needed \
   -L"$PREFIX/lib" -lglib-2.0 -lgobject-2.0 -lgthread-2.0 -lgmodule-2.0 -lpixman-1 -lSDL2 \
